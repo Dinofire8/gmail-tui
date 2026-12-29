@@ -30,6 +30,10 @@ DEFAULT_CONFIG = {
         "refresh_seconds": 120,
         "mark_read_on_open": True,
     },
+    "compose": {
+        "undo_seconds": 10,
+        "markdown": False,
+    },
     "downloads": "~/Downloads",
 }
 

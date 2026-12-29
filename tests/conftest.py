@@ -25,8 +25,10 @@ class MemoryKeyring(KeyringBackend):
 
 
 @pytest.fixture(autouse=True)
-def isolated(tmp_path, monkeypatch):
+def isolated(tmp_path):
     """Never touch the real config directory or keyring."""
+    # Its own instance, so a test's monkeypatch.undo() can't lift the isolation.
+    monkeypatch = pytest.MonkeyPatch()
     monkeypatch.setattr(config, "CONFIG_DIR", tmp_path / "config")
     monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config" / "config.json")
     monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url))
@@ -35,3 +37,4 @@ def isolated(tmp_path, monkeypatch):
     keyring.set_keyring(MemoryKeyring())
     yield
     keyring.set_keyring(previous)
+    monkeypatch.undo()

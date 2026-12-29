@@ -136,6 +136,11 @@ def loads(text: str | bytes):
     return _unpack(json.loads(text))
 
 
+def _load_email(data: bytes) -> Email:
+    saved = loads(zlib.decompress(data))
+    return Email.from_bytes(saved.raw, saved.uid) if saved.raw else saved
+
+
 def _shape() -> int:
     """Changes when an app update adds fields that saved mail would be missing."""
     names = [
@@ -394,7 +399,7 @@ class Store:
                 "SELECT data FROM bodies WHERE folder = ? AND uid = ?", (folder, m.uid)
             ).fetchone()
             if body:
-                self._index_body(conn, folder, m.uid, loads(zlib.decompress(body[0])))
+                self._index_body(conn, folder, m.uid, _load_email(body[0]))
 
     @staticmethod
     def _summary(data: str, unread: int, starred: int) -> Summary:
@@ -446,7 +451,11 @@ class Store:
             if partial:
                 names = ", ".join(a.filename for a in email.attachments)
                 note = f"[Too large to save for offline reading: {names}]"
-                kept = dataclasses.replace(email, attachments=[], body=f"{note}\n\n{email.body}")
+                kept = dataclasses.replace(
+                    email, attachments=[], body=f"{note}\n\n{email.body}", marks=[], raw=b""
+                )
+            elif email.raw:  # everything else is read from it again
+                kept = Email(uid=email.uid, raw=email.raw)
             data = zlib.compress(dumps(kept).encode(), 6)
             conn.execute(
                 "INSERT OR REPLACE INTO bodies VALUES (?, ?, ?, ?, ?, ?)",
@@ -488,7 +497,7 @@ class Store:
                 "SELECT data, partial FROM bodies WHERE folder = ? AND uid = ?", (folder, uid)
             ).fetchone()
             if body and (partial or not body[1]):
-                emails.append(loads(zlib.decompress(body[0])))
+                emails.append(_load_email(body[0]))
         complete = row is not None and set(uids) <= set(whole) and len(emails) == len(wanted)
         newest = max(uids) in {e.uid for e in emails}
         if not (complete or partial and newest):

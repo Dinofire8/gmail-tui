@@ -3,107 +3,14 @@
 import email
 import email.policy
 import re
-import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from email.message import EmailMessage
 from email.utils import getaddresses, parseaddr
-from html.parser import HTMLParser
 
-URL = re.compile(r"https?://[^\s<>\"\u201c\u201d]+")
-
-
-def clean(text: str, multiline: bool = False) -> str:
-    """Drop control and invisible characters so mail can't touch the terminal."""
-    if multiline:
-        text = text.replace("\r\n", "\n").replace("\r", "\n").expandtabs(4)
-    else:
-        text = " ".join(text.split())
-    return "".join(
-        c for c in text
-        if (c == "\n" and multiline)
-        or c == "\u200d"  # joins emoji
-        or unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Co")
-    )
-
-
-class _HTMLText(HTMLParser):
-    SKIP = {"script", "style", "head", "title", "template"}
-    BLOCK = {
-        "p", "div", "tr", "table", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6",
-        "blockquote", "section", "article", "header", "footer", "pre",
-    }
-    PARAGRAPH = {"p", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "table", "ul", "ol"}
-
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.out: list[str] = []
-        self.links: list[tuple[str, str]] = []
-        self.skip = 0
-        self.pre = 0
-        self.href: str | None = None
-        self.link_text: list[str] = []
-
-    def handle_starttag(self, tag, attrs):
-        attrs = dict(attrs)
-        if tag == "body":
-            self.skip = 0  # an unclosed <head> must not swallow the message
-        elif tag in self.SKIP:
-            self.skip += 1
-        elif tag == "br":
-            self.out.append("\n")
-        elif tag == "li":
-            self.out.append("\n• ")
-        elif tag == "hr":
-            self.out.append("\n" + "─" * 40 + "\n")
-        elif tag in ("td", "th"):
-            self.out.append(" ")
-        elif tag == "a":
-            self.end_link()
-            self.href = attrs.get("href") or ""
-        elif tag == "img" and attrs.get("alt"):
-            self.handle_data(attrs["alt"])
-        if tag in self.BLOCK:
-            self.out.append("\n\n" if tag in self.PARAGRAPH else "\n")
-        if tag == "pre":
-            self.pre += 1
-
-    def handle_endtag(self, tag):
-        if tag in self.SKIP:
-            self.skip = max(0, self.skip - 1)
-        elif tag == "a":
-            self.end_link()
-        elif tag == "pre":
-            self.pre = max(0, self.pre - 1)
-        if tag in self.BLOCK:
-            self.out.append("\n\n" if tag in self.PARAGRAPH else "\n")
-
-    def end_link(self):
-        if self.href and self.href.lower().startswith(("http://", "https://")):
-            text = " ".join("".join(self.link_text).split())
-            self.links.append((text, self.href.strip()))
-        self.href = None
-        self.link_text = []
-
-    def handle_data(self, data):
-        if self.skip:
-            return
-        if not self.pre:
-            data = re.sub(r"\s+", " ", data)
-        self.out.append(data)
-        if self.href is not None:
-            self.link_text.append(data)
-
-
-def html_to_text(html: str) -> tuple[str, list[tuple[str, str]]]:
-    """Return readable text and the (label, url) links found in it."""
-    parser = _HTMLText()
-    parser.feed(html)
-    parser.close()
-    parser.end_link()
-    text = clean("".join(parser.out), multiline=True)
-    lines = [re.sub(r"[ \xa0]+", " ", line).strip() for line in text.split("\n")]
-    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip(), parser.links
+from gmail_tui import links as web
+from gmail_tui.htmltext import Mark, Page, html_to_text, read_html  # noqa: F401
+from gmail_tui.plaintext import URL, clean, find_urls  # noqa: F401
 
 
 def _header(msg: EmailMessage, name: str) -> str:
@@ -128,6 +35,36 @@ def _content(part: EmailMessage) -> str:
     return payload.decode("utf-8", errors="replace") if isinstance(payload, bytes) else ""
 
 
+def _join_texts(texts: list[tuple[int, str, str]]) -> Page:
+    """The body: every text part in order, preferring HTML where there is a choice."""
+    whole = Page()
+    for group in dict.fromkeys(number for number, _, _ in texts):
+        plain, page = "", Page()
+        for number, kind, content in texts:
+            if number != group:
+                continue
+            if kind == "text/plain":
+                plain = f"{plain}\n\n{clean(content, multiline=True)}".strip()
+            else:
+                page = _add(page, read_html(content))
+        # Some senders put the message only in the text version, and a stub in the HTML.
+        if len(plain) > 2 * len(page.text) + 200 or not page.text:
+            page = Page(plain, [], page.links, page.pixels)
+        whole = _add(whole, page)
+    return whole
+
+
+def _add(first: Page, second: Page) -> Page:
+    gap = "\n\n" if first.text and second.text else ""
+    shift = len(first.text) + len(gap)
+    return Page(
+        first.text + gap + second.text,
+        first.marks + [replace(m, start=m.start + shift, end=m.end + shift) for m in second.marks],
+        first.links + second.links,
+        first.pixels + second.pixels,
+    )
+
+
 @dataclass
 class Attachment:
     filename: str
@@ -150,11 +87,22 @@ class Email:
     links: list[tuple[str, str]] = field(default_factory=list)
     attachments: list[Attachment] = field(default_factory=list)
     calendars: list[str] = field(default_factory=list, repr=False)  # iCalendar parts, such as invites
+    marks: list[Mark] = field(default_factory=list, repr=False)  # styles over the body
+    pixels: list[str] = field(default_factory=list, repr=False)  # tracking images, never loaded
+    auth_results: str = ""  # the topmost header only; senders can add their own below it
+    bulk: bool = False  # sent to a list, with a way to unsubscribe
+    raw: bytes = field(default=b"", repr=False, compare=False)
 
     @classmethod
     def from_bytes(cls, raw: bytes, uid: int = 0) -> "Email":
         msg = email.message_from_bytes(raw, policy=email.policy.default)
-        plain, html, attachments, calendars = [], [], [], []
+        texts, attachments, calendars = [], [], []
+        # Versions of the same text share a number, so only one of them is shown.
+        versions: dict[int, int] = {}
+        for part in msg.walk():
+            if part.get_content_type() == "multipart/alternative":
+                for child in part.walk():
+                    versions.setdefault(id(child), id(part))
         for part in msg.walk():
             if part.is_multipart():
                 continue
@@ -167,18 +115,17 @@ class Email:
             if kind in ("text/calendar", "application/ics"):
                 calendars.append(_content(part))
             if not attached and not filename and kind in ("text/plain", "text/html"):
-                (plain if kind == "text/plain" else html).append(_content(part))
+                texts.append((versions.get(id(part), id(part)), kind, _content(part)))
             elif attached or filename:
                 attachments.append(Attachment(
                     clean(filename or "attachment"), kind, part.get_payload(decode=True) or b"",
                 ))
 
-        body = clean("\n\n".join(plain), multiline=True).strip()
-        html_body, links = html_to_text("\n".join(html)) if html else ("", [])
-        body = body or html_body
+        page = _join_texts(texts)
+        links = page.links
         seen = {url for _, url in links}
-        for url in URL.findall(body):
-            url = url.rstrip(".,;:!?)]}'*")
+        for _, _, url in find_urls(page.text):
+            url = web.tidy(url)
             if url not in seen:
                 seen.add(url)
                 links.append(("", url))
@@ -192,10 +139,15 @@ class Email:
             date=_header(msg, "Date"),
             message_id=_header(msg, "Message-ID"),
             references=_header(msg, "References"),
-            body=body,
+            body=page.text,
             links=list(dict.fromkeys(links)),
             attachments=attachments,
             calendars=calendars,
+            marks=page.marks,
+            pixels=page.pixels,
+            auth_results=_header(msg, "Authentication-Results"),
+            bulk="List-Unsubscribe" in msg or "List-Id" in msg,
+            raw=raw,
         )
 
 

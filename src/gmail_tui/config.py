@@ -39,6 +39,11 @@ DEFAULT_CONFIG = {
         "fetch_ahead": True,
         "max_mb": 200,
     },
+    "calendar": {
+        "week_starts_monday": True,
+        "reminders": True,
+        "remind_minutes": 10,
+    },
     "downloads": "~/Downloads",
 }
 

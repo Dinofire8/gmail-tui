@@ -4,8 +4,12 @@ from dataclasses import dataclass, field, replace
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
 
+from markdown_it import MarkdownIt
+
 from gmail_tui.accounts import Account
 from gmail_tui.models import Attachment, Email, split_addresses
+
+FORWARDED = "---------- Forwarded message ----------"
 
 
 @dataclass
@@ -17,6 +21,7 @@ class Draft:
     in_reply_to: str = ""
     references: str = ""
     attachments: list[Attachment] = field(default_factory=list)
+    markdown: bool = False
 
 
 def _join(addresses: list[tuple[str, str]]) -> str:
@@ -60,7 +65,7 @@ def forward(email: Email) -> Draft:
     return Draft(
         subject=_prefixed("Fwd:", email.subject),
         body=(
-            "\n\n---------- Forwarded message ----------\n"
+            f"\n\n{FORWARDED}\n"
             f"From: {email.sender}\nDate: {email.date}\n"
             f"Subject: {email.subject}\nTo: {email.to}\n\n{email.body}\n"
         ),
@@ -75,7 +80,15 @@ def with_signature(draft: Draft, signature: str) -> Draft:
     return replace(draft, body=f"\n\n-- \n{signature.strip()}\n{draft.body}")
 
 
-def build_message(account: Account, draft: Draft) -> EmailMessage:
+def to_html(text: str) -> str:
+    """Render Markdown. HTML in the text is escaped, never passed through."""
+    markdown = MarkdownIt("commonmark", {"html": False, "breaks": True})
+    markdown.enable(["table", "strikethrough"])
+    markdown.disable("lheading")  # "-- " above a signature isn't a heading
+    return f"<!DOCTYPE html>\n<html><body>\n{markdown.render(text)}</body></html>\n"
+
+
+def build_message(account: Account, draft: Draft, message_id: str = "") -> EmailMessage:
     """Raises ValueError with a readable message if the draft can't be sent."""
     message = EmailMessage()
     message["From"] = formataddr((account.name, account.email)) if account.name else account.email
@@ -93,11 +106,13 @@ def build_message(account: Account, draft: Draft) -> EmailMessage:
         raise ValueError("Add at least one recipient.")
     message["Subject"] = draft.subject
     message["Date"] = formatdate(localtime=True)
-    message["Message-ID"] = make_msgid(domain=account.email.rpartition("@")[2])
+    message["Message-ID"] = message_id or make_msgid(domain=account.email.rpartition("@")[2])
     if draft.in_reply_to:
         message["In-Reply-To"] = draft.in_reply_to
         message["References"] = draft.references
     message.set_content(draft.body)
+    if draft.markdown:
+        message.add_alternative(to_html(draft.body), subtype="html")
     for item in draft.attachments:
         maintype, _, subtype = item.content_type.partition("/")
         if maintype in ("message", "multipart"):

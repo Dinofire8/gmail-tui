@@ -5,16 +5,20 @@ from textual import work
 from textual.app import App
 from textual.binding import Binding
 from textual.color import Color
+from textual.screen import ModalScreen
 from textual.theme import Theme
 
 from gmail_tui import accounts, people
 from gmail_tui.accounts import Account
 from gmail_tui.client import MailClient
 from gmail_tui.config import CUSTOM, DEFAULT_CONFIG, load_config
+from gmail_tui.tui.screens.choice import Choice
 from gmail_tui.tui.screens.compose import ComposeScreen
 from gmail_tui.tui.screens.dialogs import Confirm
 from gmail_tui.tui.screens.home import HomeScreen
 from gmail_tui.tui.screens.login import LoginScreen
+from gmail_tui.tui.screens.saved import DraftsScreen, OutboxScreen
+from gmail_tui.tui.sending import Sender, quit_question
 from gmail_tui.tui.tasks import in_thread
 
 
@@ -37,7 +41,10 @@ class GmailApp(App):
     TITLE = "Gmail TUI"
     CSS_PATH = Path(__file__).parent / "app.tcss"
     HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (100, "-wide")]
-    BINDINGS = [Binding("ctrl+q", "quit", "Quit", show=False)]
+    BINDINGS = [
+        Binding("ctrl+q", "quit", "Quit", show=False),
+        Binding("ctrl+z", "undo_send", "Undo send", show=False),
+    ]
 
     def __init__(self) -> None:
         super().__init__()
@@ -46,6 +53,7 @@ class GmailApp(App):
         self.client: MailClient | None = None
         self.known_addresses: dict[str, None] = {}
         self.pending = 0  # changes still on their way to the server
+        self.sender = Sender(self)
         self.register_theme(make_theme("purple", DEFAULT_CONFIG["theme"]))
 
     def apply_colors(self, scheme: str, colors: dict) -> None:
@@ -67,6 +75,7 @@ class GmailApp(App):
         self.push_screen(HomeScreen())
         if not saved:
             self.push_screen(LoginScreen())
+        self.sender.start()
 
     def make_client(self, account: Account, secret: str | None = None) -> MailClient:
         return MailClient(account, secret)
@@ -86,22 +95,42 @@ class GmailApp(App):
                 known = dict.fromkeys(people.suggestions(everyone))
                 self.known_addresses = known | self.known_addresses
 
+    def action_drafts(self) -> None:
+        self.push_screen(DraftsScreen())
+
+    def action_outbox(self) -> None:
+        self.push_screen(OutboxScreen())
+
+    def action_undo_send(self) -> None:
+        if self.sender.can_undo_by_key() and not isinstance(self.screen, ModalScreen):
+            self.run_worker(self.sender.undo(), group="undo", exclusive=True)
+
     async def action_quit(self) -> None:
         self._quit()
 
     @work(exclusive=True, group="quit")
     async def _quit(self) -> None:
-        if isinstance(self.screen, Confirm):
+        if isinstance(self.screen, (Confirm, Choice)):
             return
-        unsent = any(isinstance(s, ComposeScreen) and s.edited for s in self.screen_stack)
-        if unsent and not self.pending and not await self.push_screen_wait(
-            Confirm("Quit and discard your unsent message?", "Quit")
+        kept = True
+        for screen in self.screen_stack:
+            if isinstance(screen, ComposeScreen):
+                kept = await screen.keep() and kept
+        if not kept and not await self.push_screen_wait(
+            Confirm("Your draft can't be saved. Quit and lose the changes?", "Quit")
         ):
             return
+        if question := quit_question(self.sender):
+            answer = await self.push_screen_wait(question)
+            if answer == "send" and not await self.sender.send_now(self.sender.leaving()):
+                return
+            if answer not in ("send", "quit"):
+                return
         if self.pending:
             self.notify("Finishing up…")
-            for _ in range(100):
-                if not self.pending:
+            for step in range(600):
+                # Give a message on its way longer, or nobody knows if it was sent.
+                if not self.pending or (step >= 100 and not self.sender.active):
                     break
                 await asyncio.sleep(0.1)
         self.exit()

@@ -37,6 +37,10 @@ class MailError(Exception):
     """A mail operation failed. The message is shown as is."""
 
 
+class MaybeSent(MailError):
+    """The connection broke before the server confirmed a message."""
+
+
 @dataclass(frozen=True)
 class Folder:
     name: str  # as the server spells it
@@ -422,6 +426,7 @@ class MailClient:
     def send(self, message: EmailMessage) -> str | None:
         """Send a message. Returns a warning if it was only partly delivered."""
         name = self.account.provider.name
+        started = sent = False
         try:
             with self._open_smtp() as smtp:
                 if self.account.auth == "oauth":
@@ -430,14 +435,35 @@ class MailClient:
                     smtp.auth("XOAUTH2", lambda challenge=None: "" if challenge else xoauth2)
                 else:
                     smtp.login(self.account.email, self._get_secret())
+                started = True
                 refused = smtp.send_message(message)
+                sent = True
         except smtplib.SMTPAuthenticationError as error:
             raise self._login_failed(error.smtp_error) from error
         except smtplib.SMTPRecipientsRefused as error:
             raise MailError(f"Refused by {name}: {', '.join(error.recipients)}") from error
         except (smtplib.SMTPException, OSError, UnicodeError) as error:
-            raise MailError(f"Not sent: {error}") from error
+            refusal = isinstance(
+                error, (smtplib.SMTPResponseException, smtplib.SMTPNotSupportedError, UnicodeError)
+            )
+            if started and not sent and not refusal:
+                raise MaybeSent(f"The connection to {name} broke while sending: {error}") from error
+            if not sent:  # otherwise only the goodbye failed
+                raise MailError(f"Not sent: {error}") from error
         return f"Sent, but {name} refused: {', '.join(refused)}" if refused else None
+
+    def was_sent(self, message_id: str) -> bool:
+        """Whether a message is in the Sent folder."""
+        sent = self.folder("sent")
+        if sent is None:
+            raise MailError(f"{self.account.provider.name} has no sent folder.")
+
+        def action(conn):
+            self._select(conn, sent.name, fresh=True)
+            found = self._ok(conn.uid("SEARCH", "HEADER", "Message-ID", quote(message_id)))
+            return bool((found[0] or b"").strip())
+
+        return self._run(action)
 
     def save_sent(self, message: EmailMessage) -> None:
         """Keep a copy in Sent, unless the provider has already saved one."""

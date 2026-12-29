@@ -115,6 +115,8 @@ class MailScreen(Screen):
         ("x", "unsubscribe", "Unsubscribe"),
         ("m", "more", "Load more"),
         ("ctrl+r,f5", "refresh", "Refresh"),
+        ("D", "app.drafts", "Drafts"),
+        ("O", "app.outbox", "Outbox"),
         Binding("j", "step(1)", "Down", show=False),
         Binding("k", "step(-1)", "Up", show=False),
     ]

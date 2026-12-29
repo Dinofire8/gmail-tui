@@ -1,0 +1,37 @@
+import keyring
+import pytest
+from keyring.backend import KeyringBackend
+from keyring.errors import PasswordDeleteError
+
+from gmail_tui import config
+
+
+class MemoryKeyring(KeyringBackend):
+    priority = 1
+
+    def __init__(self):
+        super().__init__()
+        self.data = {}
+
+    def set_password(self, service, username, password):
+        self.data[service, username] = password
+
+    def get_password(self, service, username):
+        return self.data.get((service, username))
+
+    def delete_password(self, service, username):
+        if self.data.pop((service, username), None) is None:
+            raise PasswordDeleteError
+
+
+@pytest.fixture(autouse=True)
+def isolated(tmp_path, monkeypatch):
+    """Never touch the real config directory or keyring."""
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path / "config")
+    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config" / "config.json")
+    monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url))
+    opened = []
+    previous = keyring.get_keyring()
+    keyring.set_keyring(MemoryKeyring())
+    yield
+    keyring.set_keyring(previous)

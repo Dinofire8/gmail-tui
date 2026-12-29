@@ -66,6 +66,8 @@ def prepare() -> None:
 
 
 class DemoApp(GmailApp):
+    lasting = False
+
     def __init__(self, opened: list[str] | None = None) -> None:
         prepare()
         super().__init__()

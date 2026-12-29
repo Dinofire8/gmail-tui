@@ -9,7 +9,7 @@ from textual.screen import Screen
 from textual.widgets import Footer, Header, Input, Label, Select, Static, Switch, TextArea
 
 from gmail_tui import accounts, desktop, omarchy
-from gmail_tui.config import CONFIG_PATH, CUSTOM, save_config, valid_color
+from gmail_tui.config import CONFIG_PATH, CUSTOM, changed, save_config, valid_color
 from gmail_tui.tui.account_colors import AccountColors
 from gmail_tui.tui.mail_watch import NotificationSettings
 from gmail_tui.tui.offline import OfflineSettings
@@ -197,7 +197,7 @@ class SettingsScreen(Screen):
             return
         account = self.app.account
         try:
-            save_config(cfg)
+            save_config(changed(cfg, self.app.cfg))
             for part in self.query(AccountColors):
                 part.save()
             if account and (name, signature) != (account.name, account.signature):

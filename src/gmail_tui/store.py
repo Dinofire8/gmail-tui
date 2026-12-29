@@ -15,7 +15,7 @@ import zlib
 from datetime import datetime
 from pathlib import Path
 
-from gmail_tui import config
+from gmail_tui import config, jsonfile
 from gmail_tui.models import Attachment, Email, Summary
 from gmail_tui.search import Query, Term
 
@@ -26,6 +26,7 @@ MAX_INDEXED = 50_000  # characters of one message
 LARGE_MESSAGE = 10 * MB  # above this, attachments aren't kept
 MARK, UNMARK = "\x01", "\x02"  # around matches; clean() removes both from mail
 CORRUPT = (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB)
+TABLES = {"folders", "synced", "messages", "bodies", "threads", "docs"}
 
 SCHEMA = """
 CREATE TABLE folders (name TEXT PRIMARY KEY, label TEXT, role TEXT, position INTEGER);
@@ -198,6 +199,10 @@ def snippet(text: str, terms: list[Term], width: int = 160) -> str:
 # --- the store ---
 
 
+class Damaged(sqlite3.DatabaseError):
+    sqlite_errorcode = sqlite3.SQLITE_CORRUPT
+
+
 def folder_path() -> Path:
     return config.CONFIG_DIR / "cache"
 
@@ -230,7 +235,7 @@ def guarded(default):
                         code = getattr(error, "sqlite_errorcode", 0) & 0xFF
                         if code not in CORRUPT or attempt:
                             break
-                        self._discard()
+                        self._discard(keep=True)
                     except (OSError, ValueError, TypeError, KeyError, AttributeError, zlib.error):
                         break
             return default()
@@ -280,8 +285,10 @@ class Store:
         with conn:
             if conn.execute("PRAGMA user_version").fetchone()[0] != shape:
                 self._create(conn, shape)
-            sql = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'docs'").fetchone()
-            self.fts = "fts5" in sql[0]
+            found = dict(conn.execute("SELECT name, sql FROM sqlite_master WHERE type = 'table'"))
+            if not TABLES <= found.keys():
+                raise Damaged("Some tables are missing")
+            self.fts = "fts5" in found["docs"]
             conn.execute("SELECT rowid FROM docs LIMIT 1").fetchone()
 
     def _create(self, conn: sqlite3.Connection, shape: int) -> None:
@@ -303,13 +310,22 @@ class Store:
                 statement = ""
         conn.execute(f"PRAGMA user_version = {shape}")
 
-    def _discard(self) -> None:
-        """Start over with an empty file."""
+    def _discard(self, keep: bool = False) -> None:
+        """Start over with an empty file. One damaged copy can be kept."""
         if self._conn is not None:
             self._conn.close()
             self._conn = None
+        kept = self.path.with_name(self.path.name + ".bak")
+        if keep and self.path.exists():
+            os.replace(self.path, kept)
+            jsonfile.notices.append(
+                f"{jsonfile.CONTENTS['cache']} can't be read, so it's saved again from the server. "
+                f"The old file is {kept}"
+            )
         for path in _files(self.path):
             path.unlink(missing_ok=True)
+        if not keep:
+            kept.unlink(missing_ok=True)
 
     def close(self, delete: bool = False) -> None:
         with self._lock:
@@ -696,7 +712,8 @@ def delete_store(email: str) -> None:
 
 
 def delete_all() -> None:
-    for path in {*_stores, *folder_path().glob("*.db")}:
+    kept = (path.with_suffix("") for path in folder_path().glob("*.db.bak"))
+    for path in {*_stores, *folder_path().glob("*.db"), *kept}:
         _delete(path)
 
 

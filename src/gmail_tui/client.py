@@ -506,18 +506,21 @@ class MailClient:
                 raise MailError("This folder changed on the server. Nothing more was moved.")
             self.move(folder, uids, "", role)
 
+    def _login_smtp(self, smtp: smtplib.SMTP) -> None:
+        if self.account.auth == "oauth":
+            xoauth2 = self._xoauth2()
+            smtp.ehlo()
+            smtp.auth("XOAUTH2", lambda challenge=None: "" if challenge else xoauth2)
+        else:
+            smtp.login(self.account.email, self._get_secret())
+
     def send(self, message: EmailMessage) -> str | None:
         """Send a message. Returns a warning if it was only partly delivered."""
         name = self.account.provider.name
         started = sent = False
         try:
             with self._open_smtp() as smtp:
-                if self.account.auth == "oauth":
-                    xoauth2 = self._xoauth2()
-                    smtp.ehlo()
-                    smtp.auth("XOAUTH2", lambda challenge=None: "" if challenge else xoauth2)
-                else:
-                    smtp.login(self.account.email, self._get_secret())
+                self._login_smtp(smtp)
                 started = True
                 refused = smtp.send_message(message)
                 sent = True

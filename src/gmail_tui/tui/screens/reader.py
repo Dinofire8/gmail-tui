@@ -261,7 +261,7 @@ class ReaderScreen(Screen):
             return
         folder = Path(self.app.cfg["downloads"]).expanduser()
         try:
-            item = (export.to_markdown if choice else export.to_eml)(email)
+            item = await in_thread(export.to_markdown if choice else export.to_eml, email)
             path = await in_thread(save_attachment, item, folder)
         except OSError as error:
             self.notify(str(error), severity="error", timeout=8, markup=False)

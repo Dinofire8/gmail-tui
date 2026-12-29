@@ -7,6 +7,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 from email.utils import parseaddr
+from functools import lru_cache
 from pathlib import PurePath
 
 from gmail_tui import links as web
@@ -234,6 +235,7 @@ def _mixed_scripts(word: str) -> bool:
     return latin and foreign
 
 
+@lru_cache(4096)
 def owner(domain: str) -> str:
     """The brand a domain belongs to, if it's one we know."""
     org = web.org_domain(domain)
@@ -252,6 +254,7 @@ def same_site(a: str, b: str) -> bool:
     return web.org_domain(a) == web.org_domain(b) or bool(owner(a) and owner(a) == owner(b))
 
 
+@lru_cache(4096)
 def imitates(domain: str) -> str:
     """The brand a domain is dressed up as, or an empty string."""
     if owner(domain):
@@ -489,7 +492,7 @@ def _wording_checks(email: Email, checks: Checks) -> list[Finding]:
 
 
 def _domain(sender: str) -> str:
-    return parseaddr(sender)[1].rpartition("@")[2].lower()
+    return parseaddr(sender[:1000])[1].rpartition("@")[2].lower()
 
 
 def _reply_checks(email: Email, domain: str, risky: bool) -> list[Finding]:
@@ -510,7 +513,7 @@ def _reply_checks(email: Email, domain: str, risky: bool) -> list[Finding]:
 
 def xray(email: Email, provider: str = "") -> Report:
     """Everything notable about a message, most important first."""
-    name, address = parseaddr(email.sender)
+    name, address = parseaddr(email.sender[:1000])
     domain = address.rpartition("@")[2].lower()
     checks = read_checks(email.auth_results, provider)
     who = _name_checks(name, address)

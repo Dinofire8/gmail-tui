@@ -1,7 +1,6 @@
 """Saving a message as a file other programs can open."""
 
 import re
-from bisect import bisect_right
 
 from gmail_tui.models import Attachment, Email
 from gmail_tui.plaintext import find_urls
@@ -83,14 +82,18 @@ def to_markdown(email: Email) -> Attachment:
     tables = [m for m in email.marks if m.style == "table"]
     marks = sorted((m for m in email.marks if m.style != "table"), key=lambda m: m.start)
     out, position, fenced = [], 0, False
+    nearby, coming = [], 0  # styles that reach the current line
     for line in email.body.split("\n"):
         end = position + len(line)
         table = any(t.start < end and t.end > position for t in tables)
         if table != fenced:
             out.append("```")
             fenced = table
-        out.append(line if table else _line(email, position, end, marks[:bisect_right(
-            marks, end, key=lambda m: m.start)]))
+        while coming < len(marks) and marks[coming].start < end:
+            nearby.append(marks[coming])
+            coming += 1
+        nearby = [m for m in nearby if m.end > position]
+        out.append(line if table else _line(email, position, end, nearby))
         position = end + 1
     if fenced:
         out.append("```")

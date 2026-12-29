@@ -75,6 +75,7 @@ A "Sign in with Google" button will then appear on the login screen. While the G
 | `u` | Mark read or unread |
 | `s` | Star |
 | `/` | Search |
+| `Ctrl+F` | Search saved mail as you type, also from the home screen |
 | `g` | Go to folder |
 | `l` | Open a link from the message |
 | `v` | Save an attachment |
@@ -86,6 +87,24 @@ A "Sign in with Google" button will then appear on the login screen. While the G
 
 In Gmail, search accepts the same operators as the website, such as `from:sam has:attachment`. In Yahoo it's a plain text search.
 
+## Offline mail and instant search
+
+gmail-tui saves the lists it loads and the messages you open, so folders open right away. When nothing else is going on, it also saves small unread messages from the inbox. Without a connection you can read what was saved. A bar at the top says so, and goes away once the connection is back. Changes such as archiving need a connection.
+
+`Ctrl+F` searches saved mail as you type. You can combine words with:
+
+| Filter | Finds |
+| --- | --- |
+| `from:sam` `to:ana` `subject:"team lunch"` | People and subjects |
+| `has:attachment` | Mail with attachments, once its text is saved |
+| `is:unread` `is:starred` | Unread or starred mail |
+| `in:sent` | One folder. Spam and Trash are only searched this way |
+| `after:last week` `before:jan 5` `on:monday` | Dates, also as `3 days ago` or `2026-01-05` |
+
+`after:` includes the day you name and `before:` doesn't. `Ctrl+G` searches the server too, and `Ctrl+S` keeps a search for later.
+
+Saved mail is in `~/.config/gmail-tui/cache`, unencrypted but readable only by you. Each account can use 200 MB before the messages opened longest ago are deleted. You can change that, delete the saved mail or turn saving off in Settings. Removing an account deletes its saved mail.
+
 ## Settings
 
 Choose Settings on the home screen to change:
@@ -94,6 +113,7 @@ Choose Settings on the home screen to change:
 - how many messages load at a time, and how often the inbox refreshes
 - whether opening a message marks it as read
 - where attachments are saved
+- whether mail is saved for offline reading, and how much space it can use
 - your name and signature, for the current account
 
 Settings are stored in `~/.config/gmail-tui/config.json`, which you can also edit by hand. `gmail-tui --init-config` creates it with the defaults.
@@ -102,7 +122,7 @@ Settings are stored in `~/.config/gmail-tui/config.json`, which you can also edi
 
 - Drafts aren't saved. Closing a message discards it, after asking.
 - HTML mail is shown as text, without images.
-- Nothing is cached, so you need a connection to read mail.
+- Without a connection you can only read mail that was saved earlier, and attachments over 10 MB aren't saved.
 
 ## Development
 

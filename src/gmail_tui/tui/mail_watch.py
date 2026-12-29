@@ -2,7 +2,6 @@
 
 from datetime import datetime, timedelta
 
-from textual import work
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Input, Label, Select, Static

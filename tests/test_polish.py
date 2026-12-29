@@ -236,7 +236,7 @@ def test_omarchy_colors():
 async def test_following_omarchy_live():
     omarchy_theme(COLORS)
     app = start(color_scheme="omarchy")
-    async with app.run_test(size=(100, 40)) as pilot:
+    async with app.run_test(size=(100, 40)):
         assert app.current_theme.primary == "#7AA2F7"
         omarchy_theme(COLORS.replace("#7aa2f7", "#ff9e64") + "# longer")
         app._follow_omarchy()

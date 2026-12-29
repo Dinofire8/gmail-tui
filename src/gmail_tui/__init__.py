@@ -11,7 +11,15 @@ def main() -> None:
     parser.add_argument(
         "--init-config", action="store_true", help="write a config file you can edit, then exit"
     )
+    parser.add_argument(
+        "--demo", action="store_true", help="try the app with a made-up mailbox, without an account"
+    )
     args = parser.parse_args()
+    if args.demo:
+        from gmail_tui.demo import run
+
+        run()
+        return
     if args.init_config:
         created = config.create_default_config()
         print(f"{'Created' if created else 'Already exists:'} {config.CONFIG_PATH}")

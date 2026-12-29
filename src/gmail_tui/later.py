@@ -89,6 +89,14 @@ class Later:
             self._replace(item, None)
 
 
+def snoozed_now(account: str) -> set[str]:
+    """Lasting keys of conversations that are hidden until later."""
+    return {
+        i.key for i in _load()
+        if i.account == account and i.kind == SNOOZE and i.state != BACK and i.until > time.time()
+    }
+
+
 def forget(account: str) -> None:
     """Drop everything about an account that is being removed."""
     items = _load()

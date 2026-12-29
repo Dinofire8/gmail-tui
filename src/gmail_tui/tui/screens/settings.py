@@ -8,9 +8,10 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import Screen
 from textual.widgets import Footer, Header, Input, Label, Select, Static, Switch, TextArea
 
-from gmail_tui import accounts
+from gmail_tui import accounts, desktop, omarchy
 from gmail_tui.config import CONFIG_PATH, CUSTOM, save_config, valid_color
 from gmail_tui.tui.account_colors import AccountColors
+from gmail_tui.tui.mail_watch import NotificationSettings
 from gmail_tui.tui.offline import OfflineSettings
 from gmail_tui.tui.screens.dialogs import Confirm
 
@@ -42,19 +43,25 @@ def including(options: list[tuple[str, int]], value: int, unit: str = "") -> lis
     return options if known else [*options, (f"{value}{unit}", value)]
 
 
+def color_schemes(app) -> list[tuple[str, str]]:
+    names = sorted(
+        n for n in app.available_themes
+        if n != "purple" and not n.startswith(("custom-", "ansi-", "omarchy-"))
+    )
+    schemes = [("Purple (default)", "purple")]
+    if omarchy.available():
+        schemes.append(("Follow Omarchy", omarchy.OMARCHY))
+    schemes += [(n.replace("-", " ").title(), n) for n in names]
+    return [*schemes, ("Custom colors", CUSTOM)]
+
+
 class SettingsScreen(Screen):
     BINDINGS = [("ctrl+s", "save", "Save"), ("escape", "close", "Back")]
 
     def compose(self) -> ComposeResult:
         cfg, account = self.app.cfg, self.app.account
         inbox = cfg["inbox"]
-        names = sorted(
-            n for n in self.app.available_themes
-            if n != "purple" and not n.startswith(("custom-", "ansi-"))
-        )
-        schemes = [("Purple (default)", "purple")]
-        schemes += [(n.replace("-", " ").title(), n) for n in names]
-        schemes.append(("Custom colors", CUSTOM))
+        schemes = color_schemes(self.app)
         scheme = cfg["color_scheme"]
         if scheme not in [value for _, value in schemes]:
             scheme = "purple"
@@ -100,6 +107,7 @@ class SettingsScreen(Screen):
                 yield Label("Write in Markdown")
                 yield Switch(cfg["compose"]["markdown"], id="markdown")
             yield OfflineSettings(cfg["offline"])
+            yield NotificationSettings(cfg["notifications"])
             yield Static("Calendar", classes="section")
             with Horizontal(classes="field"):
                 yield Label("Week starts on Monday")
@@ -143,6 +151,7 @@ class SettingsScreen(Screen):
         cfg["compose"]["undo_seconds"] = self.query_one("#undo_seconds", Select).value
         cfg["compose"]["markdown"] = self.query_one("#markdown", Switch).value
         cfg["offline"] = self.query_one(OfflineSettings).values()
+        cfg["notifications"] = self.query_one(NotificationSettings).values()
         for key in ("week_starts_monday", "reminders"):
             cfg["calendar"][key] = self.query_one(f"#{key}", Switch).value
         cfg["calendar"]["remind_minutes"] = self.query_one("#remind_minutes", Select).value
@@ -181,6 +190,10 @@ class SettingsScreen(Screen):
         folder = Path(cfg["downloads"]).expanduser()
         if not cfg["downloads"] or not folder.is_absolute() or (folder.exists() and not folder.is_dir()):
             self._problem("Enter a full folder path, such as ~/Downloads.", "#downloads")
+            return
+        quiet = cfg["notifications"]["quiet_hours"]
+        if quiet and not desktop.parse_quiet(quiet):
+            self._problem("Enter quiet hours such as 22:00-07:00, or nothing.", "#quiet_hours")
             return
         account = self.app.account
         try:

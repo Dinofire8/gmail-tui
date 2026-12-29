@@ -124,6 +124,8 @@ class MailScreen(SwitchActions, CalendarActions, LaterActions, ReaderScreen):
         ("U", "undo", "Undo"),
         ("L", "lanes", "Lanes"),
         ("grave_accent", "switch", "Switch account"),
+        ("A", "app.autopilot", "Autopilot"),
+        ("B", "app.edition", "Daily Edition"),
         Binding("j", "step(1)", "Down", show=False),
         Binding("k", "step(-1)", "Up", show=False),
     ]
@@ -249,10 +251,11 @@ class MailScreen(SwitchActions, CalendarActions, LaterActions, ReaderScreen):
         finally:
             self.loading_list = False
         found = [m for m in found if (self.folder.name, m.uid) not in self.moved]
+        if self.folder.role == "inbox" and not (more or self.query_text):
+            self.app.mail_watch.saw(self.client, self.folder, found)
         if quiet and self.folder.role == "inbox":
             self._announce(self._arrivals(found))
         self.messages = self._joined(found, more)
-        self.app.mail_watch.saw(self.client, self.folder, self.messages)
         for message in found:
             for _, addr in split_addresses(message.sender, message.to):
                 self.app.known_addresses[addr] = None
@@ -442,10 +445,7 @@ class MailScreen(SwitchActions, CalendarActions, LaterActions, ReaderScreen):
             self.app.pop_screen()
 
     def action_toggle_keys(self) -> None:
-        if self.query("HelpPanel"):
-            self.app.action_hide_help_panel()
-        else:
-            self.app.action_show_help_panel()
+        self.app.action_cheat_sheet()
 
     def action_step(self, step: int) -> None:
         if self.focused is self.reader:

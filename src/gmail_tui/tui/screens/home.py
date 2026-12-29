@@ -32,6 +32,8 @@ class HomeScreen(SwitchActions, Screen):
         ("i", "open('calendar')", "Calendar"),
         ("0", "open('all')", "All inboxes"),
         ("grave_accent", "switch", "Switch account"),
+        ("A", "open('autopilot')", "Autopilot"),
+        ("B", "open('edition')", "Daily Edition"),
         ("q", "app.quit", "Quit"),
     ]
 
@@ -50,6 +52,8 @@ class HomeScreen(SwitchActions, Screen):
                 Option("D  Drafts", id="drafts"),
                 Option("O  Outbox", id="outbox"),
                 Option("i  Calendar", id="calendar"),
+                Option("A  Autopilot", id="autopilot"),
+                Option("B  Daily Edition", id="edition"),
                 Option("q  Quit", id="quit"),
                 id="menu",
             )
@@ -113,6 +117,10 @@ class HomeScreen(SwitchActions, Screen):
             self.app.push_screen(InsightsScreen())
         elif target == "search":
             self.app.push_screen(SearchScreen())
+        elif target == "autopilot":
+            self.app.action_autopilot()
+        elif target == "edition":
+            self.app.action_edition()
         elif target == "compose":
             self.app.push_screen(ComposeScreen())
         else:

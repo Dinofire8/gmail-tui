@@ -276,6 +276,15 @@ class AllInboxes:
         kept = [m for m in current if self.slot(m.uid) not in pages]
         return self._merge([*pages.values(), (kept, False)], size)
 
+    def answers(self, messages: list[Summary]) -> list[tuple[object, str, list[Summary]]]:
+        """For each account that has answered: its client, inbox name and own messages."""
+        with self.changed:
+            slots = sorted(self.pages)
+        return [
+            (self.members[slot], self.names[slot],
+             [self._unwrap(m) for m in messages if self.slot(m.uid) == slot]) for slot in slots
+        ]
+
     # --- searching ---
 
     @property

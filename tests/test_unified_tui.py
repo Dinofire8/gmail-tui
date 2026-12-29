@@ -520,25 +520,26 @@ async def test_settings_choose_a_color(home):
 async def test_new_mail_in_other_accounts(home):
     app, watch, told = home.app, home.app.mail_watch, []
     app.notify = lambda text, title="", **options: told.append((title, text))
-    await watch.check()
+    await watch.check_others()
     assert watch.unread == {BO: 3} and told == []
     assert not app.servers[ANN].made("list")
     bo = app.servers[BO]
-    bo.mail.append(replace(bo.mail[0], uid=9, sender="Cy <cy@example.org>", thread_key="<9@x>"))
-    await watch.check()
-    await watch.check()
+    bo.mail.append(replace(bo.mail[0], uid=9, sender="Cy <cy@example.org>", thread_key="<9@x>",
+                           date=datetime.now()))
+    await watch.check_others()
+    await watch.check_others()
     assert told == [(f"New mail in {BO}", "Cy")] and watch.unread == {BO: 4}
     bo.error = OSError("down")
-    await watch.check()
+    await watch.check_others()
     bo.error = None
     # The combined inbox does its own checking, and what it showed isn't new later.
-    bo.mail.append(replace(bo.mail[0], uid=10, thread_key="<10@x>"))
+    bo.mail.append(replace(bo.mail[0], uid=10, thread_key="<10@x>", date=datetime.now()))
     await keys(home, "0")
     calls = len(bo.calls)
-    await watch.check()
+    await watch.check_others()
     assert len(bo.calls) == calls
     await keys(home, "escape")
-    await watch.check()
+    await watch.check_others()
     assert len(told) == 1
 
 
@@ -549,7 +550,7 @@ async def test_checks_follow_the_refresh_setting(home, monkeypatch):
     async def check():
         checks.append(1)
 
-    monkeypatch.setattr(watch, "check", check)
+    monkeypatch.setattr(watch, "check_others", check)
     app.cfg["inbox"]["refresh_seconds"] = 0
     watch.tick()
     app.cfg["inbox"]["refresh_seconds"] = 30
@@ -573,7 +574,7 @@ async def test_one_account_has_none_of_this():
         assert app.screen is home and "switch" not in str(home.query_one("#home-account", Static).content)
         assert "grave_accent" not in home.active_bindings and "0" not in home.active_bindings
         app.mail_watch.tick()
-        assert app.mail_watch.checked < 0
+        assert app.mail_watch.looked_around < 0
         await keys(pilot, "3")
         assert not app.screen.query("#from")
         await keys(pilot, "escape", "5")
@@ -594,3 +595,72 @@ async def test_one_account_has_none_of_this():
         await settle(pilot)
         await keys(pilot, "escape")
         assert "all" not in [o.id for o in home.query_one("#menu", OptionList).options]
+
+
+# --- with Autopilot, the Daily Edition, notifications and the demo ---
+
+
+async def test_desktop_notifications_name_mail_once(everything, monkeypatch):
+    app, watch = everything.app, everything.app.mail_watch
+    app.cfg["notifications"] = {"desktop": "subject", "quiet_hours": ""}
+    # Lower than any UID in the other account, and equal to one here.
+    for server, uid in ((app.servers[ANN], 4), (app.servers[BO], 4)):
+        server.mail.append(replace(server.mail[0], uid=uid, subject=f"to {server.account.email}",
+                                   thread_key="<4@x>", date=datetime.now()))
+    app.screen._refresh_quietly()
+    await settle(everything)
+    assert sorted(m.subject for m in watch.waiting) == [f"to {ANN}", f"to {BO}"]
+    await keys(everything, "escape")
+    await watch.check_others()
+    watch.looked = datetime.min
+    watch.looked_around = -float("inf")
+    watch.tick()
+    await settle(everything)
+    await keys(everything, "1")
+    assert len(watch.waiting) == 2
+
+
+async def test_rules_and_the_edition_get_one_account():
+    from gmail_tui.demo.sandbox import sandbox
+    from gmail_tui.demo.app import MAIN, SIDE, DemoApp
+    from gmail_tui.tui.screens.autopilot import AutopilotScreen
+    from gmail_tui.tui.screens.edition import Card, EditionScreen, StoryScreen
+
+    with sandbox() as opened:
+        app = DemoApp(opened)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await settle(pilot)
+            await keys(pilot, "0")
+            screen = app.screen
+            assert isinstance(screen, AllInboxesScreen)
+            assert {screen.source_of(t).email for t in screen.threads} == {MAIN.email, SIDE.email}
+            assert app.pilot.mail.client is app.client and app.client.account.email == MAIN.email
+            await app.pilot.run()
+            assert not app.pilot.errors
+            await keys(pilot, "grave_accent")
+            await settle(pilot)
+            assert app.screen.notes == {} and set(app.screen.unread) == {MAIN.email, SIDE.email}
+            await keys(pilot, "escape", "A")
+            assert isinstance(app.screen, AutopilotScreen)
+            await keys(pilot, "escape", "B")
+            assert isinstance(app.screen, EditionScreen)
+            for _ in range(40):
+                if app.screen.query(Card):
+                    break
+                await pilot.pause(0.1)
+            story = next(c for c in app.screen.query(Card) if hasattr(c.item, "uids"))
+            app.screen.post_message(Card.Opened(story.item))
+            await settle(pilot, 10)
+            assert isinstance(app.screen, StoryScreen) and app.screen.client is app.client
+            assert app.screen.emails
+
+
+async def test_palette_offers_all_inboxes_only_with_several(home):
+    from gmail_tui.tui.palette import Commands
+
+    app = home.app
+    await keys(home, "1")
+    names = [c.name for c in Commands(app.screen)._places()]
+    assert "Go to All inboxes" in names
+    app.several = False
+    assert "Go to All inboxes" not in [c.name for c in Commands(app.screen)._places()]

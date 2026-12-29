@@ -89,6 +89,7 @@ def save_active(account: Account) -> None:
 
 def remove_account(email: str) -> None:
     _write([a for a in load_accounts() if a.email != email])
-    localdata.delete("scan", email)
+    for kind in ("scan", "edition", "autopilot", "autopilot-edit", "autopilot-run"):
+        localdata.delete(kind, email)
     later.forget(email)
     accents.forget(email)

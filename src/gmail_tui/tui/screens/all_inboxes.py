@@ -88,7 +88,8 @@ class AllInboxesScreen(MailScreen):
         messages = self._joined([], False)
         self._announce(self._arrivals(messages))
         self.messages = messages
-        self.app.mail_watch.saw(self.client, self.folder, messages)
+        if not self.query_text:
+            self.app.mail_watch.saw(self.client, self.folder, messages)
         self._show_list()
 
     def _row(self, thread: Thread) -> Table:

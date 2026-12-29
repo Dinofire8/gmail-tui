@@ -5,12 +5,12 @@ from textual import on, work
 from textual.app import ComposeResult
 from textual.containers import Horizontal
 from textual.screen import Screen
-from textual.suggester import SuggestFromList
 from textual.widgets import Footer, Header, Input, Label, Static, TextArea
 
 from gmail_tui.compose import Draft, build_message, with_signature
 from gmail_tui.models import Attachment
 from gmail_tui.tui.screens.dialogs import Confirm
+from gmail_tui.tui.suggest import AddressSuggester
 from gmail_tui.tui.tasks import in_thread
 
 MAX_ATTACHMENTS = 18 * 1024 * 1024  # both providers cap messages at 25 MB once encoded
@@ -29,7 +29,7 @@ class ComposeScreen(Screen):
         self.sending = False
 
     def compose(self) -> ComposeResult:
-        suggester = SuggestFromList(self.app.known_addresses, case_sensitive=False)
+        suggester = AddressSuggester(self.app.known_addresses)
         yield Header()
         with Horizontal(classes="field"):
             yield Label("To")

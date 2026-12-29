@@ -16,11 +16,14 @@ from textual.widgets.option_list import Option
 
 from gmail_tui import compose
 from gmail_tui.client import Folder
+from gmail_tui.insights import Record
 from gmail_tui.models import (
-    Attachment, Email, Summary, Thread, display_name, group_threads, split_addresses,
+    Attachment, Email, Summary, Thread, display_name, group_threads, parse_sender, split_addresses,
 )
 from gmail_tui.tui.screens.compose import ComposeScreen
 from gmail_tui.tui.screens.dialogs import Pick
+from gmail_tui.tui.screens.people import PeopleScreen, PersonCard
+from gmail_tui.tui.screens.unsubscribe import unsubscribe_from
 from gmail_tui.tui.tasks import in_thread
 
 
@@ -107,6 +110,9 @@ class MailScreen(Screen):
         ("g", "folders", "Folders"),
         ("l", "links", "Links"),
         ("v", "attachments", "Save files"),
+        ("p", "person", "Person"),
+        ("P", "people", "People"),
+        ("x", "unsubscribe", "Unsubscribe"),
         ("m", "more", "Load more"),
         ("ctrl+r,f5", "refresh", "Refresh"),
         Binding("j", "step(1)", "Down", show=False),
@@ -360,6 +366,35 @@ class MailScreen(Screen):
     def action_forward(self) -> None:
         if email := self._open_email():
             self.app.push_screen(ComposeScreen(compose.forward(email)))
+
+    # --- people and lists ---
+
+    def action_people(self) -> None:
+        self.app.push_screen(PeopleScreen())
+
+    def action_person(self) -> None:
+        if not (thread := self._target()):
+            return
+        latest = thread.latest
+        sent = self._outgoing()
+        people = split_addresses(latest.to)[:1] if sent else [parse_sender(latest.sender)]
+        if people and people[0][1]:
+            seen = [Record.from_summary(m, self.folder.name, sent) for m in self.messages]
+            self.app.push_screen(PersonCard(people[0][1], people[0][0], seen))
+
+    @work(exclusive=True, group="pick")
+    async def action_unsubscribe(self) -> None:
+        if not (thread := self._target()):
+            return
+        message = next((m for m in thread.messages if m.list_unsubscribe), None)
+        name, address = parse_sender(message.sender) if message else ("", "")
+        if not address:
+            self.notify("This mail doesn't offer a way to unsubscribe")
+            return
+        await unsubscribe_from(
+            self.app, name or address, address, self.folder.name, message.uid,
+            message.list_unsubscribe, spam=self.folder.role == "spam",
+        )
 
     # --- navigation ---
 

@@ -207,6 +207,8 @@ class Summary:
     thread_key: str
     unread: bool = False
     starred: bool = False
+    list_unsubscribe: str = ""
+    bulk: bool = False
 
     @classmethod
     def from_headers(
@@ -226,6 +228,11 @@ class Summary:
             thread_key=thread_id or (ids[0] if ids else f"uid:{uid}"),
             unread="\\seen" not in flags,
             starred="\\flagged" in flags,
+            list_unsubscribe=_header(msg, "List-Unsubscribe"),
+            bulk=bool(
+                msg.get("List-Unsubscribe") or msg.get("List-Id")
+                or _header(msg, "Precedence").lower() in ("bulk", "list", "junk")
+            ),
         )
 
 
@@ -261,8 +268,16 @@ def group_threads(messages: list[Summary]) -> list[Thread]:
 
 
 def display_name(address: str) -> str:
-    name, addr = parseaddr(address)
+    name, addr = parse_sender(address)
     return name or addr or address
+
+
+def parse_sender(value: str) -> tuple[str, str]:
+    """Name and address, also when the name has brackets the parser won't take."""
+    name, address = parseaddr(value)
+    if not address and (match := re.fullmatch(r"\s*(.*?)\s*<([^<>\s]+@[^<>\s]+)>\s*", value)):
+        name, address = match[1].strip('"'), match[2]
+    return name, address
 
 
 def split_addresses(*fields: str) -> list[tuple[str, str]]:

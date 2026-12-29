@@ -141,9 +141,9 @@ def split_keys(text: str) -> tuple[str, ...]:
 def shown(key: str) -> str:
     """The way people write a key, such as Ctrl+R."""
     *modifiers, last = key.split("+")
-    name = format_key(last)
+    name = {"enter": "Enter", "backspace": "Backspace"}.get(last) or format_key(last)
     if modifiers or len(name) > 1:
-        name = {"escape": "Esc", "esc": "Esc"}.get(name, name[:1].upper() + name[1:])
+        name = name[:1].upper() + name[1:]
     return "+".join([*(m.capitalize() for m in modifiers), name])
 
 

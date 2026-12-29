@@ -35,7 +35,7 @@ def isolated(tmp_path):
     monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url))
     # No desktop notifications, and no look at the real system theme.
     monkeypatch.setattr(desktop, "available", lambda: False)
-    monkeypatch.setattr(desktop, "send", lambda title, body: None)
+    monkeypatch.setattr(desktop, "_run", lambda command: None)
     monkeypatch.setattr(omarchy, "folders", lambda: [tmp_path / "omarchy" / "current"])
     opened = []
     previous = keyring.get_keyring()

@@ -64,10 +64,13 @@ def compose(messages: list[Summary], level: str) -> tuple[str, str]:
 
 def send(title: str, body: str) -> None:
     """Show a notification. Never through a shell, and a title can't pass for an option."""
-    command = [
+    _run([
         "notify-send", "--app-name=gmail-tui", "--icon=mail-unread", "--category=email.arrived",
         "--", title, body,
-    ]
+    ])
+
+
+def _run(command: list[str]) -> None:
     try:
         subprocess.run(
             command, timeout=5, check=False, stdin=subprocess.DEVNULL,

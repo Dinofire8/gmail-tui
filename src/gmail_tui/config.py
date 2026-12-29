@@ -29,6 +29,7 @@ DEFAULT_CONFIG = {
         "max_results": 50,
         "refresh_seconds": 120,
         "mark_read_on_open": True,
+        "lanes": False,
     },
     "downloads": "~/Downloads",
 }

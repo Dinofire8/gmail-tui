@@ -207,6 +207,8 @@ class Summary:
     thread_key: str
     unread: bool = False
     starred: bool = False
+    list_unsubscribe: str = ""
+    bulk: bool = False  # sent by a list or a machine
 
     @classmethod
     def from_headers(
@@ -226,6 +228,10 @@ class Summary:
             thread_key=thread_id or (ids[0] if ids else f"uid:{uid}"),
             unread="\\seen" not in flags,
             starred="\\flagged" in flags,
+            list_unsubscribe=_header(msg, "List-Unsubscribe"),
+            bulk=bool(_header(msg, "List-Id"))
+            or _header(msg, "Precedence").lower() in ("bulk", "list", "junk")
+            or _header(msg, "Auto-Submitted").lower() not in ("", "no"),
         )
 
 

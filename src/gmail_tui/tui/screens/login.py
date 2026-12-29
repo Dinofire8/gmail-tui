@@ -1,4 +1,5 @@
 import webbrowser
+from dataclasses import replace
 
 from textual import on, work
 from textual.app import ComposeResult
@@ -10,18 +11,44 @@ from gmail_tui import accounts, auth
 from gmail_tui.accounts import PROVIDERS, Account, detect_provider
 from gmail_tui.tui.tasks import in_thread
 
+TWO_STEP_URL = "https://myaccount.google.com/signinoptions/twosv"
+
 STEPS = {
     "gmail": (
-        "Gmail needs an app password: a 16-letter code just for this app.\n"
-        "1. Turn on 2-Step Verification, if you haven't already\n"
-        "2. Open the app password page, name it anything, and copy the code\n"
-        "3. Paste it below"
+        "Google needs an app password here: a 16-letter code that works only for "
+        "this app. Your normal password will be rejected.\n\n"
+        "1. Turn on 2-Step Verification. Skip this if it's already on.\n"
+        "2. Create an app password. Type any name, such as gmail-tui, and "
+        "press Create.\n"
+        "3. Copy the code before closing the window. Google shows it only once.\n"
+        "4. Paste it below. Spaces don't matter."
     ),
     "yahoo": (
-        "Yahoo needs an app password: a code just for this app.\n"
-        "1. Open Yahoo's security page and choose Generate app password\n"
-        "2. Name it anything, and copy the code\n"
-        "3. Paste it below"
+        "Yahoo needs an app password here: a code that works only for this app. "
+        "Your normal password will be rejected.\n\n"
+        "1. Open Yahoo's security page. Under External connections, choose "
+        "Create app password.\n"
+        "2. Type any name, such as gmail-tui, and choose Generate password.\n"
+        "3. Copy the code before closing the window. Yahoo shows it only once.\n"
+        "4. Paste it below."
+    ),
+}
+
+TROUBLE = {
+    "gmail": (
+        "Google doesn't offer app passwords if:\n"
+        "• 2-Step Verification is off, or uses only security keys\n"
+        "• it's a work, school or other organization account\n"
+        "• the account has Advanced Protection\n"
+        "The README explains how to sign in through the browser instead.\n\n"
+        "If a code stops working, make a new one. Google cancels them all when "
+        "you change your Google password."
+    ),
+    "yahoo": (
+        "Yahoo decides which accounts can create app passwords, and its support "
+        "team can't change that. Try the browser you normally use for Yahoo, not "
+        "a private window. If the option still isn't there, your account can't "
+        "use this app."
     ),
 }
 
@@ -39,11 +66,14 @@ class LoginScreen(Screen[bool]):
                         provider.name, id=provider.id, value=provider.id == "gmail"
                     )
             yield Static(STEPS["gmail"], id="login-steps")
+            with Horizontal(classes="buttons"):
+                yield Button("1. Turn on 2-Step", id="open-two-step")
+                yield Button("Create app password", id="open-page")
+                yield Button("Not working?", id="trouble")
+            yield Static(id="login-trouble")
             yield Input(placeholder="App password", password=True, id="password")
-            yield Input(placeholder="Your name, shown to recipients (optional)", id="name")
             with Horizontal(classes="buttons"):
                 yield Button("Connect", variant="primary", id="connect")
-                yield Button("Get app password", id="open-page")
                 yield Button("Sign in with Google", id="google")
             yield Static(id="login-status", markup=False)
         yield Footer()
@@ -59,6 +89,15 @@ class LoginScreen(Screen[bool]):
 
     def _show_provider(self) -> None:
         self.query_one("#login-steps", Static).update(STEPS[self.provider_id])
+        gmail = self.provider_id == "gmail"
+        self.query_one("#open-two-step").display = gmail
+        self.query_one("#open-page", Button).label = (
+            "2. Create app password" if gmail else "1. Open security page"
+        )
+        provider = PROVIDERS[self.provider_id]
+        self.query_one("#login-trouble", Static).update(
+            f"{TROUBLE[self.provider_id]}\n\nMore help: {provider.help_url}"
+        )
         self.query_one("#google").display = (
             self.provider_id == "gmail" and auth.oauth_client_file() is not None
         )
@@ -87,11 +126,14 @@ class LoginScreen(Screen[bool]):
 
     @on(Button.Pressed)
     def _pressed(self, event: Button.Pressed) -> None:
-        if event.button.id == "open-page":
-            url = PROVIDERS[self.provider_id].app_password_url
+        if event.button.id in ("open-page", "open-two-step"):
+            create = event.button.id == "open-page"
+            url = PROVIDERS[self.provider_id].app_password_url if create else TWO_STEP_URL
             webbrowser.open(url)
-            self._status(f"Opened {url}")
-            self.query_one("#password").focus()
+            self._status(f"Opened {url}\nIf no browser appeared, open that address yourself.")
+            self.query_one("#password" if create else "#open-page").focus()
+        elif event.button.id == "trouble":
+            self.query_one("#login-trouble").toggle_class("open")
         elif event.button.id == "google":
             self._connect("oauth")
         else:
@@ -107,8 +149,13 @@ class LoginScreen(Screen[bool]):
             self._status("Enter the app password.", error=True)
             self.query_one("#password").focus()
         else:
-            name = self.query_one("#name", Input).value.strip()
-            self._login(Account(email, self.provider_id, method, name), password)
+            # Signing in again keeps the account's name and signature.
+            saved = next((a for a in accounts.load_accounts() if a.email == email), None)
+            account = replace(
+                saved or Account(email, self.provider_id),
+                provider_id=self.provider_id, auth=method,
+            )
+            self._login(account, password)
 
     @work(exclusive=True)
     async def _login(self, account: Account, secret: str) -> None:
@@ -124,7 +171,14 @@ class LoginScreen(Screen[bool]):
             in_keyring = await in_thread(auth.save_secret, account.email, secret)
             accounts.save_active(account)
         except Exception as error:
-            self._status(str(error), error=True)
+            text = str(error)
+            if (
+                isinstance(error, auth.AuthError)
+                and account.auth == "password" and account.provider_id == "gmail"
+                and len(secret) != 16
+            ):
+                text += f"\nYou entered {len(secret)} characters. Google app passwords have 16."
+            self._status(text, error=True)
             return
         finally:
             buttons.set(disabled=False)

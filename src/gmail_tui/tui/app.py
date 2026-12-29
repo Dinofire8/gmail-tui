@@ -4,16 +4,32 @@ from pathlib import Path
 from textual import work
 from textual.app import App
 from textual.binding import Binding
+from textual.color import Color
 from textual.theme import Theme
 
 from gmail_tui import accounts
 from gmail_tui.accounts import Account
 from gmail_tui.client import MailClient
-from gmail_tui.config import load_config
+from gmail_tui.config import CUSTOM, DEFAULT_CONFIG, load_config
 from gmail_tui.tui.screens.compose import ComposeScreen
 from gmail_tui.tui.screens.dialogs import Confirm
 from gmail_tui.tui.screens.home import HomeScreen
 from gmail_tui.tui.screens.login import LoginScreen
+
+
+def make_theme(name: str, colors: dict) -> Theme:
+    return Theme(
+        name=name,
+        primary=colors["primary"],
+        secondary=colors["secondary"],
+        accent=colors["highlight"],
+        background=colors["background"],
+        surface=colors["surface"],
+        panel=colors["surface"],
+        foreground=colors["text"],
+        dark=Color.parse(colors["background"]).brightness < 0.5,
+        variables={"text-muted": colors["text_muted"], "border": colors["border"]},
+    )
 
 
 class GmailApp(App):
@@ -29,21 +45,19 @@ class GmailApp(App):
         self.client: MailClient | None = None
         self.known_addresses: dict[str, None] = {}
         self.pending = 0  # changes still on their way to the server
-        colors = self.cfg["theme"]
-        self.register_theme(Theme(
-            name="gmail-tui",
-            primary=colors["primary"],
-            secondary=colors["secondary"],
-            accent=colors["highlight"],
-            background=colors["background"],
-            surface=colors["surface"],
-            panel=colors["surface"],
-            foreground=colors["text"],
-            variables={"text-muted": colors["text_muted"], "border": colors["border"]},
-        ))
+        self.register_theme(make_theme("purple", DEFAULT_CONFIG["theme"]))
+
+    def apply_colors(self, scheme: str, colors: dict) -> None:
+        if scheme == CUSTOM:
+            # Re-registering doesn't restyle an active theme, so alternate names.
+            name = "custom-b" if self.theme == "custom-a" else "custom-a"
+            self.register_theme(make_theme(name, colors))
+            self.theme = name
+        else:
+            self.theme = scheme if scheme in self.available_themes else "purple"
 
     def on_mount(self) -> None:
-        self.theme = "gmail-tui"
+        self.apply_colors(self.cfg["color_scheme"], self.cfg["theme"])
         if self.config_warning:
             self.notify(self.config_warning, severity="warning", timeout=10, markup=False)
         saved = accounts.load_accounts()

@@ -209,3 +209,35 @@ def test_save_attachment_is_contained_and_never_overwrites(tmp_path):
     first, second = save_attachment(item, tmp_path), save_attachment(item, tmp_path)
     assert first.parent == second.parent == tmp_path
     assert first != second and not first.name.startswith(".")
+
+
+def test_save_config_round_trip_keeps_unknown_keys():
+    config.CONFIG_DIR.mkdir()
+    config.CONFIG_PATH.write_text('{"mine": 1, "inbox": {"extra": 2}}')
+    cfg, _ = config.load_config()
+    cfg["inbox"]["mark_read_on_open"] = False
+    config.save_config(cfg)
+    assert config.load_config() == (cfg, None)
+    raw = json.loads(config.CONFIG_PATH.read_text())
+    assert raw["mine"] == 1 and raw["inbox"]["extra"] == 2
+
+
+def test_save_config_backs_up_a_broken_file():
+    config.CONFIG_DIR.mkdir()
+    config.CONFIG_PATH.write_text("{nope")
+    config.save_config(config.DEFAULT_CONFIG)
+    assert config.CONFIG_PATH.with_suffix(".json.bak").read_text() == "{nope"
+
+
+def test_bad_color_is_ignored_and_old_config_keeps_its_colors():
+    config.CONFIG_DIR.mkdir()
+    config.CONFIG_PATH.write_text('{"theme": {"primary": "purpel", "text": "#ffffff"}}')
+    cfg, warning = config.load_config()
+    assert cfg["theme"]["primary"] == "#9b59b6" and "theme.primary" in warning
+    assert cfg["color_scheme"] == config.CUSTOM
+
+
+def test_signature_goes_above_the_quote():
+    draft = compose.with_signature(compose.reply(MAIL, "me@gmail.com"), "Me\n")
+    assert draft.body.startswith("\n\n-- \nMe\n") and draft.body.index("Me") < draft.body.index("> line")
+    assert compose.with_signature(MAIL, " ") is MAIL

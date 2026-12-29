@@ -23,12 +23,15 @@ HomeScreen { align: center middle; }
 .-narrow.reading #list-panel { display: none; }
 
 LoginScreen { align: center middle; }
-#login-box { width: 72; max-width: 95%; height: auto; max-height: 95%; border: round $border; padding: 1 2; }
+#login-box { width: 80; max-width: 95%; height: auto; max-height: 95%; border: round $border; padding: 0 2; }
 #login-box Input, #login-box RadioSet { margin-bottom: 1; }
 #login-box RadioSet { layout: horizontal; width: 100%; }
 #login-box RadioButton { width: auto; margin-right: 3; }
 #login-steps { margin-bottom: 1; color: $text-muted; }
-#login-status { height: auto; margin-top: 1; }
+#login-box .buttons { margin-bottom: 1; }
+#login-trouble { display: none; margin-bottom: 1; border-left: thick $accent; padding-left: 1; }
+#login-trouble.open { display: block; }
+#login-status { height: auto; }
 .error { color: $error; }
 .buttons { height: auto; }
 .buttons Button { margin-right: 2; }
@@ -43,3 +46,11 @@ ModalScreen { align: center middle; background: $background 60%; }
 .dialog { width: 70; max-width: 95%; height: auto; max-height: 80%; border: round $accent; background: $surface; padding: 1 2; }
 .dialog OptionList { height: auto; max-height: 20; border: none; }
 .dialog Label { margin-bottom: 1; width: 100%; }
+
+#settings { padding: 1 2; }
+#settings .section { text-style: bold; color: $accent; margin: 1 0; }
+#settings .field Label { width: 26; }
+#settings .field Select { width: 1fr; }
+#settings TextArea { height: 6; }
+#custom-colors { height: auto; display: none; }
+#custom-colors.open { display: block; }

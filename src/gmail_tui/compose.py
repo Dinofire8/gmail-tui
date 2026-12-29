@@ -1,6 +1,6 @@
 """Building new messages, replies and forwards."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
 
@@ -66,6 +66,13 @@ def forward(email: Email) -> Draft:
         ),
         attachments=list(email.attachments),
     )
+
+
+def with_signature(draft: Draft, signature: str) -> Draft:
+    """Put the signature where you type, above any quoted message."""
+    if not signature.strip():
+        return draft
+    return replace(draft, body=f"\n\n-- \n{signature.strip()}\n{draft.body}")
 
 
 def build_message(account: Account, draft: Draft) -> EmailMessage:

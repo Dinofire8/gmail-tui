@@ -1,14 +1,20 @@
 import copy
 import json
+import os
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+
+from textual.color import Color, ColorParseError
 
 try:
     VERSION = version("gmail-tui")
 except PackageNotFoundError:
     VERSION = "dev"
 
+CUSTOM = "custom"  # color_scheme value that uses the "theme" colors
+
 DEFAULT_CONFIG = {
+    "color_scheme": "purple",
     "theme": {
         "primary": "#9b59b6",
         "secondary": "#6c3483",
@@ -22,12 +28,21 @@ DEFAULT_CONFIG = {
     "inbox": {
         "max_results": 50,
         "refresh_seconds": 120,
+        "mark_read_on_open": True,
     },
     "downloads": "~/Downloads",
 }
 
 CONFIG_DIR = Path.home() / ".config" / "gmail-tui"
 CONFIG_PATH = CONFIG_DIR / "config.json"
+
+
+def valid_color(value: str) -> bool:
+    try:
+        Color.parse(value)
+    except ColorParseError:
+        return False
+    return True
 
 
 def load_config() -> tuple[dict, str | None]:
@@ -51,7 +66,7 @@ def load_config() -> tuple[dict, str | None]:
                     continue
                 if type(item) is type(default[name]) and not (
                     isinstance(item, int) and item < 0
-                ):
+                ) and (key != "theme" or valid_color(item)):
                     default[name] = item
                 else:
                     ignored.append(f"{key}.{name}")
@@ -59,9 +74,35 @@ def load_config() -> tuple[dict, str | None]:
             merged[key] = value
         elif default is not None:
             ignored.append(key)
+    # Configs from before color schemes existed only had their own colors.
+    if "theme" in user and "color_scheme" not in user:
+        merged["color_scheme"] = CUSTOM
     merged["inbox"]["max_results"] = max(1, merged["inbox"]["max_results"])
     warning = f"Ignoring invalid config values: {', '.join(ignored)}" if ignored else None
     return merged, warning
+
+
+def save_config(cfg: dict) -> None:
+    """Save settings, keeping anything else the user has in the file."""
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        data = json.loads(CONFIG_PATH.read_text())
+        if not isinstance(data, dict):
+            raise ValueError
+    except FileNotFoundError:
+        data = {}
+    except ValueError:
+        # Unreadable, but maybe hand-edited: keep it rather than overwrite it.
+        os.replace(CONFIG_PATH, CONFIG_PATH.with_suffix(".json.bak"))
+        data = {}
+    for key, value in cfg.items():
+        if isinstance(value, dict) and isinstance(data.get(key), dict):
+            data[key].update(value)
+        else:
+            data[key] = value
+    tmp = CONFIG_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2))
+    os.replace(tmp, CONFIG_PATH.resolve())  # follow a symlink into dotfiles
 
 
 def create_default_config() -> bool:

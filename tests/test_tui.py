@@ -1,9 +1,9 @@
 from datetime import datetime
 
 import pytest
-from textual.widgets import Input, OptionList, Static
+from textual.widgets import Input, OptionList, Select, Static, Switch, TextArea
 
-from gmail_tui import accounts, auth
+from gmail_tui import accounts, auth, config
 from gmail_tui.accounts import Account
 from gmail_tui.auth import AuthError
 from gmail_tui.client import Folder, MailError
@@ -14,6 +14,7 @@ from gmail_tui.tui.screens.dialogs import Confirm
 from gmail_tui.tui.screens.home import HomeScreen
 from gmail_tui.tui.screens.inbox import MailScreen
 from gmail_tui.tui.screens.login import LoginScreen
+from gmail_tui.tui.screens.settings import SettingsScreen
 
 
 class FakeClient:
@@ -230,3 +231,97 @@ async def test_quit_asks_before_losing_a_message(inbox):
     await inbox.press("escape")
     await settle(inbox)
     assert isinstance(app.screen, ComposeScreen)
+
+
+async def test_login_help_and_length_hint():
+    app = App()
+    async with app.run_test(size=(100, 60)) as pilot:
+        screen = app.screen
+        await pilot.click("#trouble")
+        await pilot.pause()
+        assert screen.query_one("#login-trouble").display
+        screen.query_one("#email", Input).value = "me@gmail.com"
+        screen.query_one("#password", Input).value = "wrong"
+        await pilot.click("#connect")
+        await settle(pilot)
+        assert "5 characters" in str(screen.query_one("#login-status", Static).content)
+
+
+@pytest.fixture
+async def settings():
+    accounts.save_active(Account("me@gmail.com", "gmail"))
+    app = App()
+    async with app.run_test(size=(110, 70)) as pilot:
+        await pilot.press("5")
+        await settle(pilot)
+        assert isinstance(app.screen, SettingsScreen)
+        yield pilot
+
+
+async def test_settings_save_and_apply(settings):
+    app, screen = settings.app, settings.app.screen
+    screen.query_one("#scheme", Select).value = "nord"
+    await settle(settings)
+    assert app.theme == "nord"
+    screen.query_one("#mark_read_on_open", Switch).value = False
+    screen.query_one("#name", Input).value = "Me"
+    screen.query_one("#signature", TextArea).text = "Cheers"
+    await settings.press("ctrl+s")
+    await settle(settings)
+    assert isinstance(app.screen, HomeScreen)
+    assert config.load_config()[0] == app.cfg and app.cfg["color_scheme"] == "nord"
+    assert accounts.load_accounts() == [Account("me@gmail.com", "gmail", "password", "Me", "Cheers")]
+    await settings.press("1")
+    await settle(settings)
+    await settings.press("enter")
+    await settle(settings)
+    assert not [c for c in app.client.calls if c[0] == "flag"]
+    await settings.press("r")
+    await settle(settings)
+    assert "-- \nCheers" in app.screen.query_one(TextArea).text
+
+
+async def test_settings_custom_colors(settings):
+    app, screen = settings.app, settings.app.screen
+    screen.query_one("#scheme", Select).value = "custom"
+    await settle(settings)
+    for color in ("#ff0000", "#00ff00"):
+        screen.query_one("#color-primary", Input).value = color
+        await settle(settings)
+        assert app.current_theme.primary == color
+        assert screen.query_one("Select SelectCurrent") is not None
+    screen.query_one("#color-primary", Input).value = "nope"
+    await settings.press("ctrl+s")
+    await settle(settings)
+    assert app.screen is screen and not config.CONFIG_PATH.exists()
+
+
+async def test_settings_discard_restores_colors(settings):
+    app, screen = settings.app, settings.app.screen
+    screen.query_one("#scheme", Select).value = "nord"
+    await settle(settings)
+    await settings.press("escape")
+    await settle(settings)
+    await settings.click("#confirm")
+    await settle(settings)
+    assert isinstance(app.screen, HomeScreen) and app.theme == "purple"
+    await settings.press("5")
+    await settle(settings)
+    await settings.press("escape")
+    await settle(settings)
+    assert isinstance(app.screen, HomeScreen)
+
+
+async def test_login_again_keeps_name_and_signature():
+    old = Account("me@gmail.com", "gmail", "password", "Me", "Cheers")
+    accounts.save_active(old)
+    app = App()
+    async with app.run_test(size=(100, 34)) as pilot:
+        app.push_screen(LoginScreen())
+        await settle(pilot)
+        app.screen.query_one("#email", Input).value = "me@gmail.com"
+        app.screen.query_one("#password", Input).value = "abcd efgh ijkl mnop"
+        await pilot.click("#connect")  # must be on screen without scrolling
+        await settle(pilot)
+        assert isinstance(app.screen, HomeScreen)
+    assert accounts.load_accounts() == [old]

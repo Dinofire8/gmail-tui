@@ -22,6 +22,7 @@ class HomeScreen(Screen):
         ("2", "open('sent')", "Sent"),
         ("3", "open('compose')", "Compose"),
         ("4", "open('accounts')", "Accounts"),
+        ("5", "open('settings')", "Settings"),
         ("q", "app.quit", "Quit"),
     ]
 
@@ -34,6 +35,7 @@ class HomeScreen(Screen):
                 Option("2  Sent", id="sent"),
                 Option("3  Compose", id="compose"),
                 Option("4  Accounts", id="accounts"),
+                Option("5  Settings", id="settings"),
                 Option("q  Quit", id="quit"),
                 id="menu",
             )
@@ -55,11 +57,14 @@ class HomeScreen(Screen):
         from gmail_tui.tui.screens.compose import ComposeScreen
         from gmail_tui.tui.screens.inbox import MailScreen
         from gmail_tui.tui.screens.login import LoginScreen
+        from gmail_tui.tui.screens.settings import SettingsScreen
 
         if target == "quit":
             self.run_worker(self.app.action_quit())
         elif target == "accounts":
             self.app.push_screen(AccountsScreen())
+        elif target == "settings":
+            self.app.push_screen(SettingsScreen())
         elif self.app.account is None:
             self.app.push_screen(LoginScreen())
         elif target == "compose":

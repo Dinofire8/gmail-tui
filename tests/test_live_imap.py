@@ -118,3 +118,11 @@ def test_sent_copy_saved_once(client):
     client.save_sent(message)
     assert client.was_sent(message["Message-ID"])
     assert subjects(client.list_messages(client.folder("sent").name, 10)[0]) == ["hi"]
+
+
+def test_unread_count(client):
+    assert client.unread_count("INBOX") == 5
+    first = client.list_messages("INBOX", 10)[0][0]
+    client.set_flag("INBOX", [first.uid], "", "\\Seen", True)
+    assert client.unread_count("INBOX") == 4
+    assert client.unread_count("Two Words") == 0

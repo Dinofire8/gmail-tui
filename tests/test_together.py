@@ -20,6 +20,8 @@ from gmail_tui.models import Summary, Thread
 from gmail_tui.store import Hit
 from gmail_tui.tui.app import GmailApp
 from gmail_tui.tui.offline import OfflineBar
+from gmail_tui.tui.screens.cheatsheet import CheatSheetScreen
+from gmail_tui.tui.screens.calendar import CalendarScreen
 from gmail_tui.tui.screens.accounts import AccountsScreen
 from gmail_tui.tui.screens.dialogs import Confirm
 from gmail_tui.tui.screens.inbox import MailScreen
@@ -134,6 +136,35 @@ async def test_archived_mail_stays_hidden_after_switching_account_and_back(inbox
     assert shown(app.screen) == [5, 4, 3, 2, 1]
 
 
+async def test_rules_wait_for_what_the_user_just_did(inbox):  # noqa: F811
+    app, runs = inbox.app, []
+
+    async def run():
+        runs.append(1)
+
+    app.pilot.run = run
+    await keys(inbox, "d")
+    app.pilot.soon()
+    app.pilot.tick()
+    await inbox.pause()
+    assert not runs  # or a rule could archive what is about to go to Trash
+    await keys(inbox, "U")
+    app.pilot.tick()
+    await inbox.pause()
+    assert runs
+
+
+async def test_refresh_put_off_by_rules_happens_afterwards(inbox):  # noqa: F811
+    app = inbox.app
+    app.pending += 1
+    app.screen._refresh_quietly()
+    app.client.mail.pop()
+    app.pending -= 1
+    app.screen._catch_up()
+    await settle(inbox)
+    assert shown(app.screen) == [5, 4, 3, 2, 1] and not app.screen.refresh_late
+
+
 # --- losing the connection ---
 
 
@@ -215,13 +246,23 @@ async def test_j_and_k_move_in_every_list(inbox):  # noqa: F811
     assert app.screen.query_one(OptionList).highlighted == 1
 
 
+async def test_all_keys_are_listed_the_same_way_everywhere(inbox):  # noqa: F811
+    app = inbox.app
+    app.push_screen(CalendarScreen())
+    await settle(inbox)
+    await inbox.press("question_mark")
+    assert isinstance(app.screen, CheatSheetScreen)
+
+
 async def test_footers_fit(inbox):  # noqa: F811
     def shown_keys():
         return [b for _, b, *_ in inbox.app.screen.active_bindings.values() if b.show]
 
-    assert len(shown_keys()) <= 16
+    await inbox.pause()
+    keys_shown = inbox.app.screen.query("FooterKey")
+    assert len(keys_shown) > 8 and max(k.region.right for k in keys_shown) <= 120
     await inbox.press("escape")
-    assert [b.description for b in shown_keys()][:1] == ["Search saved mail"]
+    assert [b.description for b in shown_keys()] == ["Search saved mail", "All keys", "Quit"]
 
 
 def test_accounts_file_is_private():

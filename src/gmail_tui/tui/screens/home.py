@@ -33,6 +33,7 @@ class HomeScreen(Screen):
         Binding("i", "open('calendar')", "Calendar", show=False),
         Binding("A", "open('autopilot')", "Autopilot", show=False),
         Binding("B", "open('edition')", "Daily Edition", show=False),
+        ("question_mark", "app.cheat_sheet", "All keys"),
         ("q", "app.quit", "Quit"),
         Binding("j", "step(1)", "Down", show=False),
         Binding("k", "step(-1)", "Up", show=False),

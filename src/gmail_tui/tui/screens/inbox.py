@@ -139,6 +139,7 @@ class MailScreen(CalendarActions, LaterActions, ReaderScreen):
         self.query_text = ""
         self.has_more = False
         self.loading_list = False
+        self.refresh_late = False
         self.loaded = False  # whether this list has come from the server yet
         self.opened: Thread | None = None
         self.emails: list[Email] = []
@@ -174,13 +175,21 @@ class MailScreen(CalendarActions, LaterActions, ReaderScreen):
         if seconds:
             self.set_interval(max(30, seconds), self._refresh_quietly)
         self.set_interval(30, self._look_after)
+        self.set_interval(5, self._catch_up)
 
     # --- list ---
 
     def _refresh_quietly(self) -> None:
         # Without a folder the first load failed, and this is another try.
-        if not (self.query_text or self.loading_list or self.app.pending):
-            self._load(quiet=True)
+        if not (self.query_text or self.loading_list):
+            self.refresh_late = bool(self.app.pending)
+            if not self.app.pending:
+                self._load(quiet=True)
+
+    def _catch_up(self) -> None:
+        """Refresh if it was put off, such as while mail rules ran."""
+        if self.refresh_late:
+            self._refresh_quietly()
 
     @work(exclusive=True, group="list")
     async def _load(self, more: bool = False, quiet: bool = False) -> None:

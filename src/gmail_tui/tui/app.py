@@ -109,6 +109,11 @@ class GmailApp(App):
         if self.client:
             self.push_screen(AutopilotScreen())
 
+    def action_edition(self) -> None:
+        from gmail_tui.tui.screens.edition import EditionScreen
+        if self.client:
+            self.push_screen(EditionScreen())
+
     def action_undo_send(self) -> None:
         if self.sender.can_undo_by_key() and not isinstance(self.screen, ModalScreen):
             self.run_worker(self.sender.undo(), group="undo", exclusive=True)

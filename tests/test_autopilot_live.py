@@ -1,11 +1,13 @@
-"""Mail rules against a real IMAP server. See test_live_imap.py for how to run one."""
+"""Mail rules and the Daily Edition against a real IMAP server. See test_live_imap.py for how to run one."""
 
+import imaplib
 import time
 import uuid
+from datetime import datetime
 
 import pytest
 
-from gmail_tui import autopilot
+from gmail_tui import autopilot, edition
 from gmail_tui.accounts import Account
 from gmail_tui.autopilot import Rule
 from gmail_tui.autopilot_run import InboxMail, run_rules, undo
@@ -64,3 +66,17 @@ def test_rule_and_undo(mail, move, folder, where, plain):
     if not plain:
         assert subjects(mail, where) == []
         assert subjects(mail, "INBOX") == ["new", "old", "starred"]
+
+
+def test_front_page_finds_this_day(mail):
+    now = datetime.now()
+    then = datetime.combine(edition.anniversaries(now.date())[0][1], datetime.min.time()).replace(hour=12)
+    conn = mail.client._connect()
+    conn.append("Archive", None, imaplib.Time2Internaldate(then.astimezone()), (
+        b"From: Ann <ann@example.org>\r\nTo: me@example.com\r\nSubject: The boat trip\r\n\r\nhello\r\n"
+    ))
+    deliver(mail, "issue")
+    paper = edition.build(mail.client, now.timestamp())
+    assert [s.title for s in paper.past] == ["The boat trip"]
+    assert paper.briefs[0].title == "issue" and paper.briefs[0].text == "hello"
+    assert all(m.unread for m in mail.client.list_messages("INBOX", 5)[0])

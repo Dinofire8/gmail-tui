@@ -27,6 +27,7 @@ class HomeScreen(Screen):
         ("O", "app.outbox", "Outbox"),
         ("i", "open('insights')", "Insights"),
         ("A", "open('autopilot')", "Autopilot"),
+        ("B", "open('edition')", "Daily Edition"),
         ("q", "app.quit", "Quit"),
     ]
 
@@ -44,6 +45,7 @@ class HomeScreen(Screen):
                 Option("O  Outbox", id="outbox"),
                 Option("i  Insights", id="insights"),
                 Option("A  Autopilot", id="autopilot"),
+                Option("B  Daily Edition", id="edition"),
                 Option("q  Quit", id="quit"),
                 id="menu",
             )
@@ -84,6 +86,8 @@ class HomeScreen(Screen):
             self.app.push_screen(InsightsScreen())
         elif target == "autopilot":
             self.app.action_autopilot()
+        elif target == "edition":
+            self.app.action_edition()
         elif target == "compose":
             self.app.push_screen(ComposeScreen())
         else:

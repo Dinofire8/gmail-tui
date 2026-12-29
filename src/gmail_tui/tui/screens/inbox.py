@@ -118,6 +118,7 @@ class MailScreen(Screen):
         ("D", "app.drafts", "Drafts"),
         ("O", "app.outbox", "Outbox"),
         ("A", "app.autopilot", "Autopilot"),
+        ("B", "app.edition", "Daily Edition"),
         Binding("j", "step(1)", "Down", show=False),
         Binding("k", "step(-1)", "Up", show=False),
     ]

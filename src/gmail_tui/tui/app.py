@@ -1,4 +1,5 @@
 import asyncio
+import threading
 from pathlib import Path
 
 from textual import work
@@ -55,6 +56,8 @@ class GmailApp(App):
         self.cfg, self.config_warning = load_config()
         self.account: Account | None = None
         self.client: MailClient | None = None
+        self.clients: dict[str, MailClient] = {}  # one for each account that's been used
+        self.clients_lock = threading.Lock()
         self.known_addresses: dict[str, None] = {}
         self.pending = 0  # changes still on their way to the server
         self.sender = Sender(self)
@@ -91,6 +94,23 @@ class GmailApp(App):
             MailClient(account, secret), self._mail_store(account), self.cfg["offline"]["fetch_ahead"]
         )
 
+    def client_for(self, account: Account) -> MailClient:
+        """The account's client, so every screen shares one connection. Works in any thread."""
+        with self.clients_lock:
+            client = self.clients.get(account.email)
+            if client is None:
+                client = self.clients[account.email] = self.make_client(account)
+            elif client.account != account:
+                client.account = account  # its name or signature changed
+            return client
+
+    def drop_client(self, email: str) -> None:
+        """Forget an account that was removed."""
+        with self.clients_lock:
+            client = self.clients.pop(email, None)
+        if close := getattr(client, "close", None):
+            threading.Thread(target=close, daemon=True).start()
+
     def _mail_store(self, account: Account) -> store.Store:
         options = self.cfg["offline"]
         if options["save_mail"]:
@@ -101,9 +121,10 @@ class GmailApp(App):
         """Follow the settings for saved mail. Turning it off deletes what was saved."""
         if not self.cfg["offline"]["save_mail"]:
             store.delete_all()
-        if isinstance(self.client, CachedClient):
-            self.client.store = self._mail_store(self.account)
-            self.client.fetch_ahead = self.cfg["offline"]["fetch_ahead"]
+        for client in list(self.clients.values()):
+            if isinstance(client, CachedClient):
+                client.store = self._mail_store(client.account)
+                client.fetch_ahead = self.cfg["offline"]["fetch_ahead"]
 
     def clear_saved_mail(self) -> None:
         store.delete_all()
@@ -113,7 +134,10 @@ class GmailApp(App):
 
     def use_account(self, account: Account | None, client: MailClient | None = None) -> None:
         self.account = account
-        self.client = client or (self.make_client(account) if account else None)
+        if account and client:  # just signed in, maybe with a new password
+            self.drop_client(account.email)
+            self.clients[account.email] = client
+        self.client = self.client_for(account) if account else None
         self.known_addresses = {}
         self.load_known_addresses()
 

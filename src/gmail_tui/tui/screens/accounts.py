@@ -69,6 +69,7 @@ class AccountsScreen(Screen):
             self.notify(str(error), severity="error", markup=False)
             return
         accounts.remove_account(account.email)
+        self.app.drop_client(account.email)
         store.delete_store(account.email)
         search.forget(account.email)
         if account == self.app.account:

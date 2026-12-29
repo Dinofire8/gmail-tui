@@ -4,7 +4,7 @@ import json
 import os
 from dataclasses import asdict, dataclass
 
-from gmail_tui import config, later, localdata
+from gmail_tui import accents, config, later, localdata
 
 
 @dataclass(frozen=True)
@@ -91,3 +91,4 @@ def remove_account(email: str) -> None:
     _write([a for a in load_accounts() if a.email != email])
     localdata.delete("scan", email)
     later.forget(email)
+    accents.forget(email)

@@ -169,7 +169,7 @@ class Sender:
             return self.app.client
         for account in accounts.load_accounts():
             if account.email == email:
-                return self.app.make_client(account)
+                return self.app.client_for(account)
         raise MailError(f"{email} isn't set up in this app any more.")
 
     async def send(self, ident: str) -> None:

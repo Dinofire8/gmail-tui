@@ -16,6 +16,7 @@ dependencies = [
     "textual>=8.2.7",
     "python-dateutil>=2.9",
     "tzlocal>=5.3",
+    "pillow>=12",
 ]
 
 [project.scripts]

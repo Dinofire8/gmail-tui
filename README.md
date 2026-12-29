@@ -86,6 +86,27 @@ A "Sign in with Google" button will then appear on the login screen. While the G
 
 In Gmail, search accepts the same operators as the website, such as `from:sam has:attachment`. In Yahoo it's a plain text search.
 
+## Reading and safety
+
+| Key | Action |
+| --- | --- |
+| `n` / `N` | Older / newer message in the conversation |
+| `o` | Show or hide quoted text and signatures |
+| `1`-`9` | Open a link by its number |
+| `F` | Focus mode: just the message, at a comfortable width |
+| `Ctrl+G` | Find in the message |
+| `X` | X-ray: what the safety check found |
+| `y` | Copy a one-time code |
+| `S` | Save the message as `.eml` or Markdown |
+
+Links are numbered. Type a number to see where the link really goes, then press `Enter` to open it. Known tracking codes such as `utm_source` are removed first, except from signed links, which would break.
+
+The X-ray looks for forged senders, borrowed names, links that don't go where they say, risky attachments and pushy wording (in English only). The message shows a line about it only when something stands out. It can miss things, so finding nothing doesn't mean a message is safe.
+
+Images never load, so tracking images can't report that you opened a message. Many newsletter links still tell the sender when you click.
+
+Copying needs a terminal that lets programs use the clipboard.
+
 ## Settings
 
 Choose Settings on the home screen to change:

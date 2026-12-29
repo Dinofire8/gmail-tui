@@ -30,10 +30,10 @@ class AccountColors(Vertical):
         badges = accents.badges(self.emails, self.chosen)
         for index, email in enumerate(self.emails):
             colors = [("Automatic", AUTOMATIC)]
-            colors += [(Text("██ ", color) + Text(name), color) for name, color in accents.PALETTE.items()]
+            colors += [(Text.assemble(("██ ", color), name), color) for name, color in accents.PALETTE.items()]
             color = self.chosen.get(email, AUTOMATIC)
             if color not in [value for _, value in colors]:
-                colors.append((Text("██ ", color) + Text(color), color))  # set by hand
+                colors.append((Text.assemble(("██ ", color), color), color))  # set by hand
             with Horizontal(classes="field"):
                 yield Static(chip(badges[email]), classes="account-chip")
                 yield Label(email, markup=False)

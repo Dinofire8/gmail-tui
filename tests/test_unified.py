@@ -8,7 +8,7 @@ import pytest
 from gmail_tui import accents, signature, unified
 from gmail_tui.accounts import Account
 from gmail_tui.auth import AuthError
-from gmail_tui.client import Folder, MailError
+from gmail_tui.client import Folder, MailClient, MailError
 from gmail_tui.compose import Draft, forward, reply, with_signature
 from gmail_tui.models import Email, Summary, group_threads
 from gmail_tui.offline import CachedClient
@@ -261,3 +261,37 @@ def test_edited_signature_is_left_alone():
     assert signature.swap(body, "Ann", "Bo") is None
     # The same signature inside a forwarded message isn't yours to change.
     assert signature.swap("\n\nFYI" + forward(EMAIL).body, "Ann", "Bo") is None
+
+
+# --- counting unread mail ---
+
+
+class Connection:
+    def select(self, folder):
+        return "OK", [b"9"]
+
+    def response(self, name):
+        return name, [b"7"]
+
+    def noop(self):
+        return "OK", [b""]
+
+    def uid(self, *args):
+        assert args == ("SEARCH", "UNSEEN")
+        return "OK", [b"4 8 15"]
+
+
+def test_unread_count_uses_saved_mail_when_offline(pair):
+    client = MailClient(pair[0].account)
+    client._conn = Connection()
+    assert client.unread_count("INBOX") == 3
+    cached = CachedClient(pair[0], open_store(pair[0].account.email))
+    pair[0].unread_count = lambda folder: pair[0].check() or 9
+    assert cached.unread_count("INBOX") == 9
+    pair[0].error = OSError("down")
+    with pytest.raises(OSError):
+        cached.unread_count("INBOX")
+    pair[0].error = None
+    cached.list_messages("INBOX", 10)
+    pair[0].error = OSError("down")
+    assert cached.unread_count("INBOX") == 3

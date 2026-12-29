@@ -92,6 +92,7 @@ A "Sign in with Google" button will then appear on the login screen. While the G
 | `z` / `Z` | Snooze / show what's snoozed |
 | `w` / `W` | Remind me if there's no reply / show who I'm waiting on |
 | `L` | Group the inbox into lanes |
+| `` ` `` | Switch account, if you have more than one |
 | `Ctrl+R` | Refresh |
 | `D` / `O` | Drafts / outbox |
 | `Ctrl+Z` | Take back a message that's about to be sent |
@@ -187,6 +188,20 @@ When a message has an invitation, press `I` to accept, decline or answer maybe. 
 
 Snoozes and reminders are stored in `~/.config/gmail-tui/later.json`, including the names and subjects, and are readable only by you.
 
+## Several accounts
+
+Add another account under Accounts on the home screen. From then on:
+
+**All inboxes** (`0` on the home screen) is one list of every inbox, by date. Each message has a letter and a color for its account. Whatever you do to a message happens in the account it's in, and replies come from the account that got it. If an account is slow or can't be reached, the others are shown without it and the title of the list says so. `/` and `Ctrl+F` search every account from there, and `g` lists the folders of all of them.
+
+**Switching** (`` ` ``) shows your accounts with their unread mail. Press `` ` `` again to move down and `Enter` to go there, or press the number.
+
+**From**, when you write a message, changes who it's from. The signature changes with it, unless you've edited it. New messages start from the account you used last.
+
+The accounts that aren't on screen are checked for new mail every 5 minutes, or less often if you chose that in Settings. If you turned checking off, they aren't checked at all. You can choose the color of each account in Settings too.
+
+Insights and People cover one account at a time.
+
 ## Reading and safety
 
 | Key | Action |
@@ -220,6 +235,7 @@ Choose Settings on the home screen to change:
 - whether mail is saved for offline reading, and how much space it can use
 - when the week starts, and when to remind you of events
 - your name and signature, for the current account
+- the color of each account, if you have more than one
 
 Settings are stored in `~/.config/gmail-tui/config.json`, which you can also edit by hand. `gmail-tui --init-config` creates it with the defaults.
 

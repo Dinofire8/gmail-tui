@@ -86,7 +86,7 @@ class ComposeScreen(Screen):
             with Horizontal(classes="field"):
                 yield Label("From")
                 yield Select(
-                    [(chip(badges[a.email]) + Text(f" {a.email}"), a.email) for a in self.choices],
+                    [(Text.assemble(chip(badges[a.email]), f" {a.email}"), a.email) for a in self.choices],
                     value=self.account.email, allow_blank=False, id="from",
                 )
         with Horizontal(classes="field"):

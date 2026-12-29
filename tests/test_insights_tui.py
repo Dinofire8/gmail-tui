@@ -56,7 +56,7 @@ async def scanned():
 
 async def open_declutter(pilot):
     app = pilot.app
-    await pilot.press("i")
+    await pilot.press("6")
     await until(pilot, lambda: on(app, InsightsScreen)() and app.screen.query(Heatmap))
     await pilot.press("d")
     await until(pilot, lambda: on(app, DeclutterScreen)() and app.screen.shown)
@@ -65,7 +65,7 @@ async def open_declutter(pilot):
 
 async def test_first_scan_shows_the_dashboard(fresh):
     app = fresh.app
-    await fresh.press("i")
+    await fresh.press("6")
     await until(fresh, lambda: on(app, InsightsScreen)() and app.screen.ready)
     await fresh.press("d", "p")  # nothing to show there yet
     assert isinstance(app.screen, InsightsScreen)
@@ -86,7 +86,7 @@ async def test_first_scan_shows_the_dashboard(fresh):
 async def test_stopping_the_first_scan_keeps_a_part(fresh, monkeypatch):
     monkeypatch.setattr(insights, "PAGE", 10)
     app = fresh.app
-    await fresh.press("i")
+    await fresh.press("6")
     await until(fresh, lambda: on(app, InsightsScreen)() and app.screen.ready)
     app.client.gate.clear()
     await fresh.press("enter")
@@ -99,7 +99,7 @@ async def test_stopping_the_first_scan_keeps_a_part(fresh, monkeypatch):
 
 async def test_stopping_a_later_scan_keeps_the_old_one(scanned):
     app, before = scanned.app, insights.load(ME)
-    await scanned.press("i")
+    await scanned.press("6")
     await until(scanned, lambda: on(app, InsightsScreen)() and app.screen.query(Heatmap))
     app.client.gate.clear()
     await scanned.press("ctrl+r")

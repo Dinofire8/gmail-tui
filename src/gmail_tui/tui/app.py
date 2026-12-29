@@ -18,6 +18,9 @@ from gmail_tui.tui.mail_watch import MailWatch
 from gmail_tui.tui.palette import Commands
 from gmail_tui.tui.screens.cheatsheet import CheatSheetScreen
 from gmail_tui.tui.screens.choice import Choice
+from gmail_tui.tui.calendar_watch import CalendarWatch
+from gmail_tui.later import Later
+from gmail_tui.tui.changes import ChangeQueue
 from gmail_tui.tui.screens.compose import ComposeScreen
 from gmail_tui.tui.screens.dialogs import Confirm
 from gmail_tui.tui.screens.home import HomeScreen
@@ -48,7 +51,7 @@ def make_theme(name: str, colors: dict) -> Theme:
 
 class GmailApp(App):
     TITLE = "Gmail TUI"
-    CSS_PATH = Path(__file__).parent / "app.tcss"
+    CSS_PATH = [Path(__file__).parent / name for name in ("app.tcss", "calendar.tcss")]
     HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (100, "-wide")]
     BINDINGS = [
         Binding("ctrl+q", "quit", "Quit", show=False),
@@ -69,6 +72,9 @@ class GmailApp(App):
         self.sender = Sender(self)
         self.mail_watch = MailWatch(self)
         self.omarchy_stamp: tuple | None = None
+        self.calendar_watch = CalendarWatch(self)
+        self.changes = ChangeQueue(self)
+        self.later = Later(lambda text: self.notify(text, severity="warning", markup=False))
         self.register_theme(make_theme("purple", DEFAULT_CONFIG["theme"]))
 
     def apply_colors(self, scheme: str, colors: dict) -> None:
@@ -101,6 +107,7 @@ class GmailApp(App):
         if saved:
             self.use_account(saved[0])
         self.push_screen(HomeScreen())
+        self.calendar_watch.start()
         if not saved:
             self.push_screen(LoginScreen())
         self.sender.start()
@@ -196,11 +203,14 @@ class GmailApp(App):
                 return
             if answer not in ("send", "quit"):
                 return
+        self.changes.flush()
         if self.pending:
             self.notify("Finishing up…")
-            for step in range(600):
-                # Give a message on its way longer, or nobody knows if it was sent.
-                if not self.pending or (step >= 100 and not self.sender.active):
-                    break
+            left, tries = self.pending, 0
+            # Give up after 10 seconds without progress, but give a message on its
+            # way a minute, or nobody knows if it was sent.
+            while self.pending and tries < (600 if self.sender.active else 100):
                 await asyncio.sleep(0.1)
+                tries = tries + 1 if self.pending >= left else 0
+                left = self.pending
         self.exit()

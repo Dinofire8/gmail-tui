@@ -149,11 +149,12 @@ class Email:
     body: str = ""
     links: list[tuple[str, str]] = field(default_factory=list)
     attachments: list[Attachment] = field(default_factory=list)
+    calendars: list[str] = field(default_factory=list, repr=False)  # iCalendar parts, such as invites
 
     @classmethod
     def from_bytes(cls, raw: bytes, uid: int = 0) -> "Email":
         msg = email.message_from_bytes(raw, policy=email.policy.default)
-        plain, html, attachments = [], [], []
+        plain, html, attachments, calendars = [], [], [], []
         for part in msg.walk():
             if part.is_multipart():
                 continue
@@ -163,6 +164,8 @@ class Email:
                 attached = part.get_content_disposition() == "attachment"
             except Exception:
                 filename, attached = None, False
+            if kind in ("text/calendar", "application/ics"):
+                calendars.append(_content(part))
             if not attached and not filename and kind in ("text/plain", "text/html"):
                 (plain if kind == "text/plain" else html).append(_content(part))
             elif attached or filename:
@@ -192,6 +195,7 @@ class Email:
             body=body,
             links=list(dict.fromkeys(links)),
             attachments=attachments,
+            calendars=calendars,
         )
 
 
@@ -208,7 +212,7 @@ class Summary:
     unread: bool = False
     starred: bool = False
     list_unsubscribe: str = ""
-    bulk: bool = False
+    bulk: bool = False  # sent by a list or a machine
 
     @classmethod
     def from_headers(
@@ -232,6 +236,8 @@ class Summary:
             bulk=bool(
                 msg.get("List-Unsubscribe") or msg.get("List-Id")
                 or _header(msg, "Precedence").lower() in ("bulk", "list", "junk")
+                # Not "auto-replied": an out-of-office answer still comes from a person.
+                or _header(msg, "Auto-Submitted").lower().startswith("auto-generated")
             ),
         )
 

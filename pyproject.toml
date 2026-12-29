@@ -9,8 +9,11 @@ authors = [
 requires-python = ">=3.14"
 dependencies = [
     "google-auth-oauthlib>=1.4.0",
+    "icalendar>=7.3",
     "keyring>=25.7.0",
+    "recurring-ical-events>=3.10",
     "textual>=8.2.7",
+    "tzlocal>=5.3",
 ]
 
 [project.scripts]

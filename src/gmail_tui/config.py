@@ -30,6 +30,11 @@ DEFAULT_CONFIG = {
         "refresh_seconds": 120,
         "mark_read_on_open": True,
     },
+    "offline": {
+        "save_mail": True,
+        "fetch_ahead": True,
+        "max_mb": 200,
+    },
     "downloads": "~/Downloads",
 }
 

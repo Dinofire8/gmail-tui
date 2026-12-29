@@ -265,7 +265,7 @@ class MailClient:
         return next((f for f in self.folders() if f.role == role), None)
 
     def list_messages(
-        self, folder: str, limit: int, offset: int = 0, query: str = ""
+        self, folder: str, limit: int, offset: int = 0, query: str | list[tuple[str, str]] = ""
     ) -> tuple[list[Summary], bool]:
         """Messages newest first, skipping `offset`, and whether older ones exist."""
 
@@ -305,7 +305,9 @@ class MailClient:
             thread[1].decode() if thread else None,
         )
 
-    def _search(self, conn: imaplib.IMAP4, query: str) -> list[int]:
+    def _search(self, conn: imaplib.IMAP4, query: str | list[tuple[str, str]]) -> list[int]:
+        if isinstance(query, list):
+            return self._search_keys(conn, query)
         key = "X-GM-RAW" if self._gmail else "TEXT"
         if query.isascii():
             response = conn.uid("SEARCH", key, quote(query))
@@ -313,6 +315,27 @@ class MailClient:
             conn.literal = query.encode()
             response = conn.uid("SEARCH", "CHARSET", "UTF-8", key)
         data = self._ok(response)
+        return sorted(int(uid) for uid in (data[0] or b"").split())
+
+    def _search_keys(self, conn: imaplib.IMAP4, keys: list[tuple[str, str]]) -> list[int]:
+        """Search by standard keys, such as [("FROM", "sam"), ("UNSEEN", "")]."""
+        args: list[str | bytes] = []
+        literal = None
+        for key, text in sorted(keys, key=lambda k: not k[1].isascii()):
+            args.append(key)
+            if text.isascii():
+                if text:
+                    args.append(text if key in ("SINCE", "BEFORE") else quote(text))
+            elif literal is None:  # imaplib can send one literal, at the end
+                literal = text.encode()
+                args.pop()
+                last = key
+            else:
+                args.append(quote(text).encode())
+        if literal is not None:
+            args = ["CHARSET", "UTF-8", *args, last]
+            conn.literal = literal
+        data = self._ok(conn.uid("SEARCH", *args))
         return sorted(int(uid) for uid in (data[0] or b"").split())
 
     def _expand(self, conn: imaplib.IMAP4, uids: list[int], thread_key: str) -> list[int]:
@@ -336,6 +359,26 @@ class MailClient:
             return sorted(emails, key=lambda e: e.uid, reverse=True), len(every) - len(chosen)
 
         return self._run(action)
+
+    def thread_size(self, folder: str, uids: list[int], thread_key: str) -> int:
+        """How many bytes read_thread would download."""
+
+        def action(conn):
+            self._select(conn, folder)
+            chosen = self._expand(conn, uids, thread_key)[:MAX_THREAD_MESSAGES]
+            data = self._ok(conn.uid("FETCH", uid_set(chosen), "(UID RFC822.SIZE)"))
+            return sum(int(size) for size in re.findall(rb"RFC822\.SIZE (\d+)", b" ".join(filter(None, data))))
+
+        return self._run(action)
+
+    def validity(self, folder: str) -> str:
+        """What the folder's UIDs depend on, or "" if it hasn't been opened."""
+        return self._validity.get(folder, b"").decode("ascii", "replace")
+
+    def expect_validity(self, folder: str, validity: str) -> None:
+        """Refuse saved UIDs if the folder was rebuilt since they were saved."""
+        if validity:
+            self._validity.setdefault(folder, validity.encode())
 
     # --- changing ---
 

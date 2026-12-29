@@ -79,12 +79,32 @@ A "Sign in with Google" button will then appear on the login screen. While the G
 | `l` | Open a link from the message |
 | `v` | Save an attachment |
 | `m` | Load older mail |
+| `Space` | Mark conversations, then archive, trash, star, snooze or read them together |
+| `U` | Undo the last archive, trash or snooze |
+| `T` | Sprint through the inbox |
+| `z` / `Z` | Snooze / show what's snoozed |
+| `w` / `W` | Remind me if there's no reply / show who I'm waiting on |
+| `L` | Group the inbox into lanes |
 | `Ctrl+R` | Refresh |
 | `Ctrl+S` | Send, while composing |
 | `?` | Show all keys |
 | `Ctrl+Q` | Quit |
 
 In Gmail, search accepts the same operators as the website, such as `from:sam has:attachment`. In Yahoo it's a plain text search.
+
+## Getting through the inbox
+
+**Sprint** (`T`) shows one conversation at a time, with an optional timer. Press `e` to archive, `d` to trash, `s` to star, `z` to snooze, `r` to put it aside for a reply, `Space` to skip and `o` to read all of it. `u` takes back up to 20 decisions, one by one. Archiving, trashing and starring are held until you're 20 cards further or leave the sprint, and quitting waits for them. The summary shows your pace and how many days in a row you've done this. A sprint doesn't mark mail as read.
+
+**Undo** (`U`) in the list works for 6 seconds after you archive or trash something. The change isn't sent until then. Later than that, move it back from Trash or the archive in your provider's own app.
+
+**Snooze** (`z`) hides a conversation until a time you pick or type, such as `tonight`, `fri 3pm`, `2h` or `jan 5`. It then returns to the top of the inbox, or earlier if a new message arrives. Snoozing works in this app only: the mail stays in your inbox on your phone and on the website.
+
+**Waiting on** (`w`, `W`) reminds you when a conversation, sent or received, has had no reply by a certain time. The list also has the conversations you put aside in a sprint. A reply from either side settles them. Reminders appear while the mail list is open.
+
+**Lanes** (`L`) split the inbox into People, Newsletters and Notifications, going by the headers and the sender's address. Nothing is moved.
+
+Snoozes and reminders are stored in `~/.config/gmail-tui/later.json`, including the names and subjects, and are readable only by you.
 
 ## Settings
 

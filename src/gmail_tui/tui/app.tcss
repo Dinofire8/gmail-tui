@@ -54,3 +54,26 @@ ModalScreen { align: center middle; background: $background 60%; }
 #settings TextArea { height: 6; }
 #custom-colors { height: auto; display: none; }
 #custom-colors.open { display: block; }
+
+#when-preview { color: $accent; padding: 0 1; margin-bottom: 1; }
+#when-note { color: $text-muted; margin-top: 1; }
+#choices.off { opacity: 50%; }
+#later-note { color: $text-muted; padding: 1 2; }
+#later-list { height: 1fr; border: none; padding: 0 1; background: transparent; }
+#later-list > .option-list--option { padding: 0 1; }
+#later-list > .option-list--option-highlighted { background: $secondary; color: $foreground; text-style: none; }
+#thread-list > .option-list--option-disabled, #later-list > .option-list--option-disabled { color: $accent; }
+#conversation { padding: 1 2; }
+#conversation-text { height: auto; }
+
+SprintScreen { align: center top; }
+#sprint-progress { width: 100; max-width: 95%; margin: 1 0; height: 1; }
+#sprint-card { width: 100; max-width: 95%; height: 1fr; border: round $accent; padding: 0 2; }
+#sprint-head { height: auto; border-bottom: solid $border 50%; }
+#sprint-body { height: 1fr; padding: 1 0; }
+#sprint-text { height: auto; }
+#sprint-status { width: 100; max-width: 95%; height: 2; margin: 0 0 1 0; padding: 0 3; }
+#sprint-summary { display: none; width: 100; max-width: 95%; height: auto; max-height: 1fr; border: round $accent; padding: 1 3; }
+#summary-text { height: auto; }
+SprintScreen.finished #sprint-card, SprintScreen.finished #sprint-status { display: none; }
+SprintScreen.finished #sprint-summary { display: block; }

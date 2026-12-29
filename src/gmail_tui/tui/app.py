@@ -15,6 +15,8 @@ from gmail_tui.config import CUSTOM, DEFAULT_CONFIG, load_config
 from gmail_tui.offline import CachedClient
 from gmail_tui.tui.screens.choice import Choice
 from gmail_tui.tui.calendar_watch import CalendarWatch
+from gmail_tui.later import Later
+from gmail_tui.tui.changes import ChangeQueue
 from gmail_tui.tui.screens.compose import ComposeScreen
 from gmail_tui.tui.screens.dialogs import Confirm
 from gmail_tui.tui.screens.home import HomeScreen
@@ -57,6 +59,8 @@ class GmailApp(App):
         self.pending = 0  # changes still on their way to the server
         self.sender = Sender(self)
         self.calendar_watch = CalendarWatch(self)
+        self.changes = ChangeQueue(self)
+        self.later = Later(lambda text: self.notify(text, severity="warning", markup=False))
         self.register_theme(make_theme("purple", DEFAULT_CONFIG["theme"]))
 
     def apply_colors(self, scheme: str, colors: dict) -> None:
@@ -153,11 +157,14 @@ class GmailApp(App):
                 return
             if answer not in ("send", "quit"):
                 return
+        self.changes.flush()
         if self.pending:
             self.notify("Finishing up…")
-            for step in range(600):
-                # Give a message on its way longer, or nobody knows if it was sent.
-                if not self.pending or (step >= 100 and not self.sender.active):
-                    break
+            left, tries = self.pending, 0
+            # Give up after 10 seconds without progress, but give a message on its
+            # way a minute, or nobody knows if it was sent.
+            while self.pending and tries < (600 if self.sender.active else 100):
                 await asyncio.sleep(0.1)
+                tries = tries + 1 if self.pending >= left else 0
+                left = self.pending
         self.exit()

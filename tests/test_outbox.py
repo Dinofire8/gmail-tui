@@ -366,6 +366,7 @@ def test_markdown_message():
     assert "<strong>Hi</strong>" in html and "&lt;script&gt;" in html
     assert "<script" not in html and "href" not in html and "<h2" not in html
     again = Email.from_bytes(message.as_bytes())
-    assert again.body.startswith("**Hi** <script>") and len(again.attachments) == 1
+    assert again.body.startswith("Hi <script>") and len(again.attachments) == 1
+    assert message.get_body(("plain",)).get_content().startswith("**Hi** <script>")
     plain = build_message(ME, Draft("a@example.com", body=body))
     assert plain.get_content_type() == "text/plain"

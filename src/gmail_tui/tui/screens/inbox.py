@@ -1,9 +1,7 @@
 import re
-import webbrowser
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from rich.table import Table
 from rich.text import Text
@@ -11,7 +9,6 @@ from textual import on, work
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
-from textual.screen import Screen
 from textual.widgets import Footer, Header, Input, OptionList, Static
 from textual.widgets.option_list import Option
 
@@ -24,14 +21,16 @@ from gmail_tui.later import lasting_key
 from gmail_tui.models import (
     Attachment, Email, Summary, Thread, display_name, group_threads, parse_sender, split_addresses,
 )
+from gmail_tui.reader import file_size, render_thread  # noqa: F401
 from gmail_tui.tui import changes
 from gmail_tui.tui.changes import Change
 from gmail_tui.tui.later_actions import LaterActions
 from gmail_tui.tui.offline import OfflineBar, is_offline, saved_list
 from gmail_tui.tui.screens.compose import ComposeScreen
 from gmail_tui.tui.screens.dialogs import Confirm, Pick
-from gmail_tui.tui.screens.invite import CalendarActions, banner
+from gmail_tui.tui.screens.invite import CalendarActions
 from gmail_tui.tui.screens.people import PeopleScreen, PersonCard
+from gmail_tui.tui.screens.reader import FindInput, ReaderScreen
 from gmail_tui.tui.screens.unsubscribe import unsubscribe_from
 from gmail_tui.tui.tasks import in_thread
 
@@ -71,31 +70,6 @@ def count(threads: list[Thread]) -> str:
     return "1 conversation" if len(threads) == 1 else f"{len(threads)} conversations"
 
 
-def render_thread(emails: list[Email], omitted: int) -> Text:
-    text = Text()
-    for index, email in enumerate(emails):
-        if index:
-            text.append("\n\n" + "━" * 40 + "\n\n", "dim")
-        text.append(f"{email.subject or '(no subject)'}\n", "bold")
-        for label, value in (("From", email.sender), ("To", email.to), ("Cc", email.cc), ("Date", email.date)):
-            if value:
-                text.append(f"{label}: ", "dim")
-                text.append(f"{value}\n")
-        text.append_text(banner(email))
-        for item in email.attachments:
-            text.append(f"📎 {item.filename} ({file_size(item)})\n", "italic")
-        text.append("\n")
-        for line in (email.body or "(no text in this message)").split("\n"):
-            text.append(line + "\n", "dim" if line.startswith(">") else "")
-    if omitted:
-        text.append(f"\n{omitted} older messages in this conversation aren't shown.", "dim italic")
-    return text
-
-
-def file_size(item: Attachment) -> str:
-    return f"{max(1, round(len(item.data) / 1024)):,} KB"
-
-
 def save_attachment(item: Attachment, folder: Path) -> Path:
     """Save under a safe name, never replacing an existing file."""
     folder.mkdir(parents=True, exist_ok=True)
@@ -112,7 +86,7 @@ def save_attachment(item: Attachment, folder: Path) -> Path:
     raise OSError(f"Too many files named {name}")
 
 
-class MailScreen(CalendarActions, LaterActions, Screen):
+class MailScreen(CalendarActions, LaterActions, ReaderScreen):
     BINDINGS = [
         ("question_mark", "toggle_keys", "All keys"),
         ("escape", "back", "Back"),
@@ -179,6 +153,7 @@ class MailScreen(CalendarActions, LaterActions, Screen):
                 yield OptionList(id="thread-list")
             with VerticalScroll(id="reader"):
                 yield Static("Select a message", id="message", markup=False)
+                yield FindInput()
         yield Footer(show_command_palette=False)
 
     def on_mount(self) -> None:
@@ -381,11 +356,13 @@ class MailScreen(CalendarActions, LaterActions, Screen):
             return
         self.emails = emails
         self.revisited.add(lasting_key(thread))
-        self.query_one("#message", Static).update(render_thread(emails, omitted))
+        await self.show_emails(emails, omitted, {m.uid for m in thread.messages if m.unread})
         if thread.unread and not is_offline(self.client) and self.app.cfg["inbox"]["mark_read_on_open"]:
             self._set_flag(thread, "\\Seen", True)
 
     def action_back(self) -> None:
+        if self.leave_reader_mode():
+            return
         search = self.query_one("#search", Input)
         if self.focused is self.reader:
             self.remove_class("reading")
@@ -680,18 +657,6 @@ class MailScreen(CalendarActions, LaterActions, Screen):
         self.remove_class("reading")
         self.options.focus()
         self._reset_list()
-
-    @work(exclusive=True, group="pick")
-    async def action_links(self) -> None:
-        links = list(dict.fromkeys(link for email in self.emails for link in email.links))
-        if not links:
-            self.notify("No links in the open message")
-            return
-        # Lead with the real host, so a misleading label can't hide it.
-        rows = [f"{urlsplit(url).hostname or url}  {label or url}"[:200] for label, url in links]
-        index = await self.app.push_screen_wait(Pick("Open a link in your browser", rows))
-        if index is not None:
-            webbrowser.open(links[index][1])
 
     @work(exclusive=True, group="pick")
     async def action_attachments(self) -> None:

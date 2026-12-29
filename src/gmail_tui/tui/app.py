@@ -13,6 +13,7 @@ from gmail_tui.accounts import Account
 from gmail_tui.client import MailClient
 from gmail_tui.config import CUSTOM, DEFAULT_CONFIG, load_config
 from gmail_tui.offline import CachedClient
+from gmail_tui.tui.autopilot import Pilot
 from gmail_tui.tui.screens.choice import Choice
 from gmail_tui.tui.calendar_watch import CalendarWatch
 from gmail_tui.later import Later
@@ -61,6 +62,7 @@ class GmailApp(App):
         self.calendar_watch = CalendarWatch(self)
         self.changes = ChangeQueue(self)
         self.later = Later(lambda text: self.notify(text, severity="warning", markup=False))
+        self.pilot = Pilot(self)
         self.register_theme(make_theme("purple", DEFAULT_CONFIG["theme"]))
 
     def apply_colors(self, scheme: str, colors: dict) -> None:
@@ -85,6 +87,7 @@ class GmailApp(App):
         if not saved:
             self.push_screen(LoginScreen())
         self.sender.start()
+        self.pilot.start()
 
     def make_client(self, account: Account, secret: str | None = None) -> MailClient:
         return CachedClient(
@@ -131,6 +134,16 @@ class GmailApp(App):
 
     def action_outbox(self) -> None:
         self.push_screen(OutboxScreen())
+
+    def action_autopilot(self) -> None:
+        from gmail_tui.tui.screens.autopilot import AutopilotScreen
+        if self.client:
+            self.push_screen(AutopilotScreen())
+
+    def action_edition(self) -> None:
+        from gmail_tui.tui.screens.edition import EditionScreen
+        if self.client:
+            self.push_screen(EditionScreen())
 
     def action_undo_send(self) -> None:
         if self.sender.can_undo_by_key() and not isinstance(self.screen, ModalScreen):

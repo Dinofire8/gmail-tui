@@ -94,6 +94,8 @@ A "Sign in with Google" button will then appear on the login screen. While the G
 | `L` | Group the inbox into lanes |
 | `Ctrl+R` | Refresh |
 | `D` / `O` | Drafts / outbox |
+| `A` | Autopilot, your mail rules |
+| `B` | The Daily Edition |
 | `Ctrl+Z` | Take back a message that's about to be sent |
 | `Ctrl+S` | Send, while composing |
 | `Ctrl+L` | Send later, while composing |
@@ -126,7 +128,35 @@ Choose Insights on the home screen to see what your mailbox looks like: a year o
 
 **People** (`p`, or `P` while reading mail) shows how often you write with someone, who is waiting for your reply, and who you're losing touch with. You can add a nickname and a note, which only you see. The same people are suggested when you type an address.
 
-This is kept in `~/.config/gmail-tui/insights`, readable only by you: senders, recipients, subjects and dates, but no message text. Removing an account deletes its mail history from there, but keeps your notes and the list of what you unsubscribed from.
+This is kept in `~/.config/gmail-tui/insights`, readable only by you: senders, recipients, subjects and dates, but no message text. The Daily Edition keeps its own file, described below. Removing an account deletes its mail history from there, but keeps your notes and the list of what you unsubscribed from.
+
+## Autopilot
+
+Press `A` to make rules that tidy your mail. Press `n` and write one the way you'd say it, or fill in the form next to it:
+
+- `newsletters from *@example.com older than 7 days → archive`
+- `from my boss → star`, if you gave someone that nickname in People
+- `subject contains "invoice" → move to Bills`
+
+While you type, it shows how it understood the rule and which mail in your inbox matches. If it doesn't know a word, it says so and won't save the rule. Senders are compared by their whole address, unless you write `from containing`.
+
+**A new rule only practices.** It lists what it would have done and changes nothing until you switch it on with `o`. Changing what a rule does puts it back to practicing.
+
+Rules run only while gmail-tui is open, for the account you're using, on mail that arrives in the inbox after the rule is switched on. `r` runs one on mail that's already there, after showing how many messages it would touch. Rules never archive, trash or move starred mail or a conversation with a star in it, leave snoozed mail alone, and never delete anything for good.
+
+If a rule wants to touch more than 25 messages at once, it pauses and asks. You can change that number for each rule.
+
+Press `f` for the other pages. **Suggestions** come from your Insights history, such as newsletters you never open. **Activity** lists everything the rules did. `z` puts it back, and rules leave that mail alone afterwards.
+
+## The Daily Edition
+
+Press `B` for a front page made from your mail: the conversation most likely to need you, others that wait for an answer, newsletters in brief, some numbers, and mail from this day in earlier years. Move with the arrows and press `Enter` to open anything.
+
+Each item says why it was picked. That's done by counting simple points on this computer, such as whether you've written to the person before or the subject asks a question. No AI or other service is involved, and nothing is marked as read.
+
+It's printed once a day and kept until the next one. `Ctrl+R` prints it again. It knows more after Insights has read your mail.
+
+Rules, their activity and the last edition are kept in `~/.config/gmail-tui/insights`, unencrypted but readable only by you. Removing an account deletes them. They include senders, subjects and, for the front page, the first lines of some messages.
 
 ## Offline mail and instant search
 

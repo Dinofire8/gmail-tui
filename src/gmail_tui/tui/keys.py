@@ -58,6 +58,21 @@ def _ours(cls: type) -> bool:
     return cls.__module__.startswith("gmail_tui.")
 
 
+def _has_keys(cls: type) -> bool:
+    return _ours(cls) and bool(cls.__dict__.get("BINDINGS"))
+
+
+def _owner(cls: type) -> type | None:
+    """The class whose keys a screen is listed under, also if the screen only extends it."""
+    return next((c for c in cls.__mro__ if _has_keys(c)), None)
+
+
+def _only_a_base(cls: type) -> bool:
+    """Whether every screen made from this one adds keys, and so lists these with its own."""
+    children = [c for c in _subclasses(cls) if _ours(c)]
+    return bool(children) and all(_owner(c) is not cls for c in children)
+
+
 def _name(cls: type) -> None:
     named, used = [], set()
     for item in cls.__dict__.get("BINDINGS", []):
@@ -118,17 +133,15 @@ def catalog(app: App, keymap: dict[str, str] | None = None) -> list[Group]:
     keymap = app.cfg["keys"] if keymap is None else keymap
     groups = [Group(EVERYWHERE, _entries(type(app)._merged_bindings, keymap))]
     for cls in sorted(set(_subclasses(Screen)), key=section_of):
-        if _ours(cls) and cls.__dict__.get("BINDINGS"):
+        if _has_keys(cls) and not _only_a_base(cls):
             entries = _entries(cls._merged_bindings, keymap)
             groups.append(Group(section_of(cls), entries, issubclass(cls, ModalScreen)))
     return groups
 
 
 def screen_section(screen: Screen) -> str:
-    """The section a screen's keys are listed under, also if it only extends another."""
-    return next(
-        (section_of(c) for c in type(screen).__mro__ if _ours(c) and c.__dict__.get("BINDINGS")), ""
-    )
+    owner = _owner(type(screen))
+    return section_of(owner) if owner else ""
 
 
 def split_keys(text: str) -> tuple[str, ...]:

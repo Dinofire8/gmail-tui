@@ -44,7 +44,7 @@ DEFAULT_CONFIG = {
         "desktop": "off",  # or "sender" or "subject"
         "quiet_hours": "22:00-07:00",
     },
-    "keys": {},  # such as {"mail.archive": "y"}
+    "keys": {},  # such as {"mail.archive": "b"}
     "calendar": {
         "week_starts_monday": True,
         "reminders": True,

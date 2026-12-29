@@ -14,6 +14,7 @@ from gmail_tui.tui.screens.compose import ComposeScreen
 from gmail_tui.tui.screens.home import HomeScreen
 from gmail_tui.tui.screens.inbox import MailScreen
 from gmail_tui.tui.screens.insights import InsightsScreen
+from gmail_tui.tui.screens.saved import DraftsScreen
 from gmail_tui.tui.screens.settings import SettingsScreen
 from gmail_tui.tui.screens.welcome import WelcomeScreen
 
@@ -55,6 +56,13 @@ def test_every_key_has_its_own_name():
     assert names["mail.archive"] == "move('archive')" and names["home.inbox"] == "open('inbox')"
 
 
+def test_shared_screens_are_listed_once_under_the_real_ones():
+    sections = [g.section for g in keys.catalog(start())]
+    assert "mail" in sections and len(sections) == len(set(sections))
+    assert not {"split", "reader"} & set(sections)
+    assert keys.screen_section(DraftsScreen()) in sections
+
+
 def test_default_keys_are_fine():
     assert keys.problems(start(), {}) == []
 
@@ -82,7 +90,7 @@ def test_shown_keys(key, text):
 
 
 async def test_custom_key_works_and_replaces_the_old_one():
-    app = start(keys={"mail.archive": "y, ?", "mail.all-keys": "f1", "mail.nonsense": "q"})
+    app = start(keys={"mail.archive": "b, ?", "mail.all-keys": "f1", "mail.nonsense": "q"})
     async with app.run_test(size=(120, 40)) as pilot:
         assert any("mail.nonsense" in n.message for n in app._notifications)
         await pilot.press("1")
@@ -92,7 +100,7 @@ async def test_custom_key_works_and_replaces_the_old_one():
         await pilot.press("e")
         await settle(pilot)
         assert len(screen.messages) == count
-        await pilot.press("y")
+        await pilot.press("b")
         await settle(pilot)
         assert len(screen.messages) < count
         await pilot.press("f1")
@@ -111,9 +119,9 @@ async def test_cheat_sheet_changes_and_resets_a_key():
         await pilot.press("r")
         await settle(pilot)
         assert "already “Reply”" in str(app.screen.query_one("#press-warning").content)
-        await pilot.press("y")
+        await pilot.press("b")
         await settle(pilot)
-        assert json.loads(config.CONFIG_PATH.read_text())["keys"] == {"mail.archive": "y"}
+        assert json.loads(config.CONFIG_PATH.read_text())["keys"] == {"mail.archive": "b"}
         await pilot.press("e")
         await settle(pilot)
         await pilot.press("delete")
@@ -367,7 +375,7 @@ async def test_notification_settings_are_checked_and_saved(monkeypatch):
 
 
 async def test_welcome_tour_uses_the_keys_as_they_are():
-    app = start(keys={"mail.archive": "y"})
+    app = start(keys={"mail.archive": "b"})
     async with app.run_test(size=(80, 24)) as pilot:
         assert welcome.is_due()
         app.action_welcome()
@@ -378,5 +386,5 @@ async def test_welcome_tour_uses_the_keys_as_they_are():
             text += str(app.screen.query_one("#welcome-card").content)
             await pilot.press("right")
             await settle(pilot, 2)
-        assert "y   archive" in text and "Ctrl+P" in text
+        assert "b   archive" in text and "Ctrl+P" in text
         assert isinstance(app.screen, HomeScreen)

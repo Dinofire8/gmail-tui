@@ -235,7 +235,7 @@ Settings are stored in `~/.config/gmail-tui/config.json`, which you can also edi
 
 ```json
 "keys": {
-  "mail.archive": "y",
+  "mail.archive": "b",
   "mail.refresh": "ctrl+r,f6"
 }
 ```

@@ -5,7 +5,6 @@ from textual.screen import Screen
 from textual.widgets import Footer, Header, OptionList, Static
 
 from gmail_tui import accounts, auth
-from gmail_tui.config import CONFIG_PATH
 from gmail_tui.tui.screens.dialogs import Confirm
 from gmail_tui.tui.screens.login import LoginScreen
 from gmail_tui.tui.tasks import in_thread
@@ -22,9 +21,7 @@ class AccountsScreen(Screen):
         yield Header()
         yield OptionList(id="accounts")
         yield Static(
-            "Enter switches to an account. Colors and other settings: "
-            f"run gmail-tui --init-config, then edit {CONFIG_PATH}",
-            markup=False,
+            "Enter switches to an account. Your name and signature are in Settings.",
         )
         yield Footer()
 

@@ -14,6 +14,7 @@ class Provider:
     imap_host: str
     smtp_host: str
     app_password_url: str
+    help_url: str
     domains: tuple[str, ...]
     imap_port: int = 993
     smtp_port: int = 465
@@ -23,11 +24,13 @@ PROVIDERS = {
     "gmail": Provider(
         "gmail", "Gmail", "imap.gmail.com", "smtp.gmail.com",
         "https://myaccount.google.com/apppasswords",
+        "https://support.google.com/accounts/answer/185833",
         ("gmail.com", "googlemail.com"),
     ),
     "yahoo": Provider(
         "yahoo", "Yahoo", "imap.mail.yahoo.com", "smtp.mail.yahoo.com",
         "https://login.yahoo.com/account/security",
+        "https://help.yahoo.com/kb/SLN15241.html",
         ("ymail.com", "rocketmail.com", "myyahoo.com"),
     ),
 }
@@ -49,6 +52,7 @@ class Account:
     provider_id: str
     auth: str = "password"  # or "oauth"
     name: str = ""
+    signature: str = ""
 
     @property
     def provider(self) -> Provider:

@@ -8,7 +8,7 @@ from textual.screen import Screen
 from textual.suggester import SuggestFromList
 from textual.widgets import Footer, Header, Input, Label, Static, TextArea
 
-from gmail_tui.compose import Draft, build_message
+from gmail_tui.compose import Draft, build_message, with_signature
 from gmail_tui.models import Attachment
 from gmail_tui.tui.screens.dialogs import Confirm
 from gmail_tui.tui.tasks import in_thread
@@ -24,7 +24,7 @@ class ComposeScreen(Screen):
 
     def __init__(self, draft: Draft | None = None) -> None:
         super().__init__()
-        self.draft = draft or Draft()
+        self.draft = with_signature(draft or Draft(), self.app.account.signature)
         self.attachments = list(self.draft.attachments)
         self.sending = False
 

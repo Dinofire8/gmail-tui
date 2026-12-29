@@ -253,7 +253,7 @@ class MailScreen(Screen):
             return
         self.emails = emails
         self.query_one("#message", Static).update(render_thread(emails, omitted))
-        if thread.unread:
+        if thread.unread and self.app.cfg["inbox"]["mark_read_on_open"]:
             self._set_flag(thread, "\\Seen", True)
 
     def action_back(self) -> None:

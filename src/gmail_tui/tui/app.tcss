@@ -77,3 +77,14 @@ SprintScreen { align: center top; }
 #summary-text { height: auto; }
 SprintScreen.finished #sprint-card, SprintScreen.finished #sprint-status { display: none; }
 SprintScreen.finished #sprint-summary { display: block; }
+#message { max-width: 100; }
+#find { display: none; dock: bottom; }
+#find.open { display: block; }
+.focus-mode.reading #list-panel, .focus-mode.reading Header, .focus-mode.reading Footer { display: none; }
+.focus-mode.reading #reader { width: 100%; border: none; padding: 1 2; align-horizontal: center; }
+.focus-mode.reading #message { width: 100%; max-width: 76; }
+#xray { width: 84; }
+#xray VerticalScroll { height: auto; max-height: 100%; }
+#xray-text { height: auto; }
+#link-box Input { margin-bottom: 1; }
+#link-box Label { margin: 1 0 0 0; color: $text-muted; }

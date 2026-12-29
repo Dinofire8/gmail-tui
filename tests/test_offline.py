@@ -355,6 +355,22 @@ def test_large_attachments_are_named_but_not_saved(monkeypatch, client, server):
     assert client.search_saved(parse("has:attachment"))[0]
 
 
+def test_saved_mail_keeps_the_original(client, server):
+    raw = (
+        b"From: Bank <a@example.com>\r\nSubject: Hi\r\nAuthentication-Results: mx; spf=fail\r\n"
+        b"Content-Type: text/html\r\n\r\n<h1>Title</h1><p><b>bold</b></p>"
+        b"<img src='https://t.example.com/p.gif' width=1 height=1>"
+    )
+    original = Email.from_bytes(raw, 1)
+    assert original.marks and original.pixels and original.auth_results
+    server.read_thread = lambda folder, uids, key: ([original], 0)
+    client.list_messages("INBOX", 10)
+    client.read_thread("INBOX", [1], "<1@example.com>")
+    server.down = True
+    [saved], _ = client.read_thread("INBOX", [1], "<1@example.com>")
+    assert saved == original and saved.raw == raw
+
+
 def test_many_threads():
     store = open_store(ME)
     errors = []

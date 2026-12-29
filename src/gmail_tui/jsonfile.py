@@ -21,6 +21,7 @@ CONTENTS = {
     "accounts": "The list of accounts",
     "accents": "The colors of your accounts",
     "autopilot": "Your mail rules",
+    "calendar": "Your calendar",
     "cache": "The mail saved on this computer",
     "calendars": "The list of subscribed calendars",
     "config": "The settings file",
@@ -32,6 +33,7 @@ CONTENTS = {
     "searches": "Your saved searches",
     "secrets": "The file with your app passwords",
     "sprints": "Your sprint history",
+    "templates": "Your snippets",
     "unsubscribed": "The list of what you unsubscribed from",
 }
 notices: list[str] = []  # what was found damaged, for the app to show

@@ -139,3 +139,17 @@ def test_no_terminal(command, monkeypatch, capsys):
     with pytest.raises(SystemExit) as stopped:
         main(["--in-terminal", "mailto:a@example.com"])
     assert stopped.value.code == 1 and "TERMINAL" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("shell", ["bash", "zsh", "fish"])
+def test_completions(shell, capsys):
+    import shutil
+    import subprocess
+
+    with pytest.raises(SystemExit):
+        main(["--completions", shell])
+    text = capsys.readouterr().out
+    assert "doctor" in text and "install-desktop" in text
+    if shutil.which(shell):
+        done = subprocess.run([shell, "-n"], input=text, text=True, capture_output=True, timeout=20)
+        assert done.returncode == 0, done.stderr

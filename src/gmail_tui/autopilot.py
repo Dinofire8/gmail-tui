@@ -274,8 +274,8 @@ def _build[T](kind: type[T], data: dict) -> T:
     return kind(**{k: v for k, v in data.items() if k in names})
 
 
-def load(email: str) -> Book:
-    data = localdata.load("autopilot", email)
+def read_book(data: dict) -> Book:
+    """Raises ValueError if it isn't a book."""
     try:
         log = [
             _build(Run, {**run, "items": [_build(Entry, e) for e in run["items"]]})
@@ -286,7 +286,14 @@ def load(email: str) -> Book:
             {k: _build(State, v) for k, v in data.get("states", {}).items()},
             log, list(data.get("left_alone", [])), list(data.get("dismissed", [])),
         )
-    except (KeyError, TypeError, ValueError, AttributeError):
+    except (KeyError, TypeError, AttributeError) as error:
+        raise ValueError("Not a list of rules") from error
+
+
+def load(email: str) -> Book:
+    try:
+        return read_book(localdata.load("autopilot", email))
+    except ValueError:
         localdata.reject("autopilot", email)
         return Book()
 

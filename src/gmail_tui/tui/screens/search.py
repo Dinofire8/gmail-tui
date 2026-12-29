@@ -1,3 +1,5 @@
+from functools import partial
+
 from rich.table import Table
 from rich.text import Text
 from textual import on, work
@@ -12,6 +14,7 @@ from gmail_tui import search
 from gmail_tui.client import Folder
 from gmail_tui.models import Thread
 from gmail_tui.store import MARK, UNMARK, Hit
+from gmail_tui.tui.rows import FixedRow
 from gmail_tui.tui.screens.inbox import MailScreen, short_date
 from gmail_tui.tui.tasks import in_thread
 
@@ -152,7 +155,7 @@ class SearchScreen(Screen):
         self._status(*notes, *query.problems)
 
         both = sorted([*hits, *extra], key=lambda h: h.summary.date, reverse=True)
-        rows = [(hit, hit_row(hit)) for hit in both]
+        rows = [(hit, FixedRow(self.results, 3, partial(hit_row, hit))) for hit in both]
         if not (self.found or self.note):
             rows.append((SERVER, Text("Search the server too  (Ctrl+G)", "italic")))
         self._show(rows)

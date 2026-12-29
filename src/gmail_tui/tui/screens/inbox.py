@@ -26,6 +26,7 @@ from gmail_tui.tui import changes
 from gmail_tui.tui.changes import Change
 from gmail_tui.tui.later_actions import LaterActions
 from gmail_tui.tui.offline import OfflineBar, is_offline, saved_list
+from gmail_tui.tui.rows import FixedRow
 from gmail_tui.tui.screens.compose import ComposeScreen
 from gmail_tui.tui.screens.dialogs import Confirm, Pick
 from gmail_tui.tui.screens.invite import CalendarActions
@@ -272,9 +273,9 @@ class MailScreen(CalendarActions, LaterActions, ReaderScreen):
             )
         self._show_titles()
 
-    def _row(self, thread: Thread) -> Table:
-        note = self.notes.get(thread.key, "")
-        return thread_row(thread, self._outgoing(), thread.key in self.marked, note)
+    def _row(self, thread: Thread) -> FixedRow:
+        about = (thread, self._outgoing(), thread.key in self.marked, self.notes.get(thread.key, ""))
+        return FixedRow(self.options, 2, lambda: thread_row(*about))
 
     def _show_titles(self) -> None:
         unread = sum(t.unread for t in self.threads)

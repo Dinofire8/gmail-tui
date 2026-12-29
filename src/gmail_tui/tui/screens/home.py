@@ -34,6 +34,7 @@ class HomeScreen(SwitchActions, Screen):
         ("grave_accent", "switch", "Switch account"),
         ("A", "open('autopilot')", "Autopilot"),
         ("B", "open('edition')", "Daily Edition"),
+        ("H", "open('shelf')", "The Shelf"),
         ("q", "app.quit", "Quit"),
     ]
 
@@ -54,6 +55,7 @@ class HomeScreen(SwitchActions, Screen):
                 Option("i  Calendar", id="calendar"),
                 Option("A  Autopilot", id="autopilot"),
                 Option("B  Daily Edition", id="edition"),
+                Option("H  The Shelf", id="shelf"),
                 Option("q  Quit", id="quit"),
                 id="menu",
             )
@@ -96,6 +98,7 @@ class HomeScreen(SwitchActions, Screen):
         from gmail_tui.tui.screens.login import LoginScreen
         from gmail_tui.tui.screens.search import SearchScreen
         from gmail_tui.tui.screens.settings import SettingsScreen
+        from gmail_tui.tui.screens.shelf import ShelfScreen
 
         if target == "quit":
             self.run_worker(self.app.action_quit())
@@ -115,6 +118,8 @@ class HomeScreen(SwitchActions, Screen):
             open_all(self.app)
         elif target == "insights":
             self.app.push_screen(InsightsScreen())
+        elif target == "shelf":
+            self.app.push_screen(ShelfScreen())
         elif target == "search":
             self.app.push_screen(SearchScreen())
         elif target == "autopilot":

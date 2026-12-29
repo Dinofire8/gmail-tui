@@ -14,6 +14,7 @@ from gmail_tui.calendar.events import Event
 from gmail_tui.compose import Draft
 from gmail_tui.demo import letters
 from gmail_tui.demo.client import DemoClient, Mailbox
+from gmail_tui.demo.keepsakes import keepsakes
 from gmail_tui.offline import CachedClient
 from gmail_tui.tui.app import GmailApp
 
@@ -79,7 +80,7 @@ class DemoApp(GmailApp):
             now = datetime.now().replace(microsecond=0)
             mail, coming = [], []
             if account.email == MAIN.email:
-                mail, coming = letters.current(now) + letters.history(now), letters.arrivals()
+                mail, coming = letters.current(now) + keepsakes(now) + letters.history(now), letters.arrivals()
             elif account.email == SIDE.email:
                 mail = letters.side_job(now)
             self.mailboxes[account.email] = Mailbox(account.email, mail, coming)

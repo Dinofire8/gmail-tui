@@ -61,12 +61,13 @@ class ChangeQueue:
         for change in list(self.held):
             self.release(change)
 
+    def moves(self, client) -> list[Change]:
+        """The moves in one account that aren't finished."""
+        return [c for c in (*self.held, *self.sending) if c.thread and c.function == client.move]
+
     def moving(self, client) -> set[tuple[str, int]]:
         """The folder and UID of mail that is about to leave."""
-        return {
-            (change.args[0], uid) for change in (*self.held, *self.sending)
-            if change.thread and change.function == client.move for uid in change.args[1]
-        }
+        return {(change.args[0], uid) for change in self.moves(client) for uid in change.args[1]}
 
     async def _send(self, change: Change) -> None:
         try:

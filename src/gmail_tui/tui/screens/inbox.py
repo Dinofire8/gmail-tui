@@ -28,6 +28,7 @@ from gmail_tui.tui.later_actions import LaterActions
 from gmail_tui.tui.offline import OfflineBar, is_offline, saved_list
 from gmail_tui.tui.screens.compose import ComposeScreen
 from gmail_tui.tui.screens.dialogs import Confirm, Pick
+from gmail_tui.tui.screens.file_preview import FileActions
 from gmail_tui.tui.screens.invite import CalendarActions
 from gmail_tui.tui.screens.people import PeopleScreen, PersonCard
 from gmail_tui.tui.screens.reader import FindInput, ReaderScreen
@@ -88,7 +89,7 @@ def save_attachment(item: Attachment, folder: Path) -> Path:
     raise OSError(f"Too many files named {name}")
 
 
-class MailScreen(SwitchActions, CalendarActions, LaterActions, ReaderScreen):
+class MailScreen(SwitchActions, CalendarActions, FileActions, LaterActions, ReaderScreen):
     BINDINGS = [
         ("question_mark", "toggle_keys", "All keys"),
         ("escape", "back", "Back"),
@@ -107,6 +108,8 @@ class MailScreen(SwitchActions, CalendarActions, LaterActions, ReaderScreen):
         ("g", "folders", "Folders"),
         ("l", "links", "Links"),
         ("v", "attachments", "Save files"),
+        Binding("V", "preview", "Look at an attachment", show=False),
+        Binding("H", "shelf", "The Shelf", show=False),
         ("p", "person", "Person"),
         ("P", "people", "People"),
         ("x", "unsubscribe", "Unsubscribe"),
@@ -144,6 +147,7 @@ class MailScreen(SwitchActions, CalendarActions, LaterActions, ReaderScreen):
         self.opened: Thread | None = None
         self.emails: list[Email] = []
         self.moved: set[tuple[str, int]] = set()  # hidden even if a slow fetch returns them
+        self.hidden_for: dict[Change, set[tuple[str, int]]] = {}  # what the Shelf's moves took off the list
         self.returned: list[Summary] = []  # back from snooze, but too old to be loaded
         self.rows: list[Thread | None] = []  # None for a lane's heading
         self.marked: set[str] = set()
@@ -210,6 +214,7 @@ class MailScreen(SwitchActions, CalendarActions, LaterActions, ReaderScreen):
         """Show mail again that an earlier screen failed to move."""
         folder, uids = change.args[:2]
         back = self._places(change.function.__self__, {(folder, uid) for uid in uids})
+        back |= self.hidden_for.pop(change, set())
         if back & self.moved:
             self.moved -= back
             self._load(quiet=True)

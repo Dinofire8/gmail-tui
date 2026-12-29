@@ -7,6 +7,7 @@ from textual.widgets import Footer, Header, OptionList, Static
 from gmail_tui import accounts, auth, search, store
 from gmail_tui.tui.screens.dialogs import Confirm
 from gmail_tui.tui.screens.login import LoginScreen
+from gmail_tui.tui.switching import badges_for
 from gmail_tui.tui.tasks import in_thread
 
 
@@ -35,8 +36,13 @@ class AccountsScreen(Screen):
         self.saved = accounts.load_accounts()
         options = self.query_one(OptionList)
         options.clear_options()
+        badges = badges_for(self.saved)
         options.add_options([
-            Content(f"{'●' if a == self.app.account else ' '} {a.email}  ({a.provider.name})")
+            Content.assemble(
+                "● " if a == self.app.account else "  ",
+                (f" {badges[a.email].letter} ", badges[a.email].style) if self.app.several else "",
+                f"{' ' if self.app.several else ''}{a.email}  ({a.provider.name})",
+            )
             for a in self.saved
         ])
         if self.saved:
@@ -69,6 +75,7 @@ class AccountsScreen(Screen):
             self.notify(str(error), severity="error", markup=False)
             return
         accounts.remove_account(account.email)
+        self.app.drop_client(account.email)
         store.delete_store(account.email)
         search.forget(account.email)
         if account == self.app.account:

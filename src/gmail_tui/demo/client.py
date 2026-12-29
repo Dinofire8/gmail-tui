@@ -186,6 +186,8 @@ class Connection:
     def _search(self, key: str, *rest: str) -> list:
         if key == "UID":
             found = self._chosen(rest[0])
+        elif key == "UNSEEN":
+            found = [i for i in self._chosen("1:*") if not i.seen]
         elif key == "ON":
             day = datetime.strptime(rest[0], "%d-%b-%Y").date()
             found = [i for i in self._chosen("1:*") if i.when.date() == day]

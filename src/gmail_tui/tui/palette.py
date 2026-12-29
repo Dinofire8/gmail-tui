@@ -107,7 +107,7 @@ class Commands(Provider):
             if group.section != "home":
                 continue
             for entry in group.entries:
-                if entry.action.startswith("open("):
+                if entry.action.startswith("open(") and self.app._check_action_state(entry.action, home):
                     yield Command(
                         f"Go to {entry.description}", partial(self.app.run_action, entry.action, home)
                     )

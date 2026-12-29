@@ -10,6 +10,7 @@ from textual.widgets import Footer, Header, Input, Label, Select, Static, Switch
 
 from gmail_tui import accounts, desktop, omarchy
 from gmail_tui.config import CONFIG_PATH, CUSTOM, save_config, valid_color
+from gmail_tui.tui.account_colors import AccountColors
 from gmail_tui.tui.mail_watch import NotificationSettings
 from gmail_tui.tui.offline import OfflineSettings
 from gmail_tui.tui.screens.dialogs import Confirm
@@ -120,6 +121,8 @@ class SettingsScreen(Screen):
                     including(REMIND, cfg["calendar"]["remind_minutes"], " minutes"),
                     value=cfg["calendar"]["remind_minutes"], allow_blank=False, id="remind_minutes",
                 )
+            if self.app.several:
+                yield AccountColors(accounts.load_accounts())
             if account:
                 yield Static(f"Account: {account.email}", classes="section", markup=False)
                 with Horizontal(classes="field"):
@@ -133,6 +136,7 @@ class SettingsScreen(Screen):
     def on_mount(self) -> None:
         self.title = "Settings"
         self.before = self._values()
+        self.colors_before = self._account_colors()
         self.query_one("#scheme").focus()
 
     def _values(self) -> tuple[dict, str, str]:
@@ -159,6 +163,9 @@ class SettingsScreen(Screen):
             self.query_one("#name", Input).value.strip(),
             self.query_one("#signature", TextArea).text.strip(),
         )
+
+    def _account_colors(self) -> dict[str, str]:
+        return next((part.values() for part in self.query(AccountColors)), {})
 
     @on(Select.Changed, "#scheme")
     @on(Input.Changed, ".color")
@@ -191,6 +198,8 @@ class SettingsScreen(Screen):
         account = self.app.account
         try:
             save_config(cfg)
+            for part in self.query(AccountColors):
+                part.save()
             if account and (name, signature) != (account.name, account.signature):
                 account = replace(account, name=name, signature=signature)
                 accounts.save_active(account)
@@ -205,7 +214,7 @@ class SettingsScreen(Screen):
 
     @work
     async def action_close(self) -> None:
-        if self._values() != self.before:
+        if self._values() != self.before or self._account_colors() != self.colors_before:
             if not await self.app.push_screen_wait(Confirm("Discard your changes?", "Discard")):
                 return
             self.app.apply_colors(self.app.cfg["color_scheme"], self.app.cfg["theme"])

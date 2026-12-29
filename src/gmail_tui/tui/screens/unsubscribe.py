@@ -39,7 +39,7 @@ def question(method: Method, who: str, address: str) -> str:
 ACTIONS = {"one-click": "Unsubscribe", "email": "Send email", "link": "Open page"}
 
 
-async def carry_out(app, method: Method) -> str:
+async def carry_out(client, method: Method) -> str:
     """Do what was confirmed. Returns what to tell the user."""
     if method.kind == "one-click":
         async with asyncio.timeout(DEADLINE):
@@ -47,7 +47,7 @@ async def carry_out(app, method: Method) -> str:
         return "Unsubscribed. It can take a few days for the mail to stop."
     if method.kind == "email":
         draft = Draft(to=method.target, subject=method.subject, body=method.body)
-        warning = await in_thread(app.client.send, build_message(app.account, draft))
+        warning = await in_thread(client.send, build_message(client.account, draft))
         if warning:
             raise UnsubscribeError(warning)
         return "Asked to unsubscribe. It can take a few days for the mail to stop."
@@ -57,11 +57,16 @@ async def carry_out(app, method: Method) -> str:
 
 
 async def unsubscribe_from(
-    app, who: str, address: str, folder: str, uid: int, header: str, spam: bool = False
+    app, who: str, address: str, folder: str, uid: int, header: str, spam: bool = False,
+    client=None,
 ) -> bool:
-    """Ask, then unsubscribe in the best way on offer. Call from a worker."""
+    """Ask, then unsubscribe in the best way on offer. Call from a worker.
+
+    `client` is the account that got the mail, the active one unless given.
+    """
     found = unsubscribe.methods(header)
-    email, client = app.account.email, app.client
+    client = client or app.client
+    email = client.account.email
     if any(m.target.lower().startswith("https:") for m in found):
         try:
             post = await in_thread(client.header, folder, uid, "LIST-UNSUBSCRIBE-POST")
@@ -85,7 +90,7 @@ async def unsubscribe_from(
             return False
         app.pending += 1
         try:
-            message = await carry_out(app, method)
+            message = await carry_out(client, method)
         except Exception as error:
             reason = "It took too long to answer." if isinstance(error, TimeoutError) else str(error)
             failed = f"That didn't work: {reason}\n\nThere's another way.\n\n"

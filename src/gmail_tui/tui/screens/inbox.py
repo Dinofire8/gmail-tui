@@ -12,12 +12,12 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.widgets import Footer, Header, Input, OptionList, Static
 from textual.widgets.option_list import Option
 
-from gmail_tui import compose
+from gmail_tui import compose, unified
+from gmail_tui.accounts import Account
 from gmail_tui.client import Folder
 from gmail_tui.insights import Record
 from gmail_tui.config import save_config
 from gmail_tui.lanes import LANES, thread_lane
-from gmail_tui.later import lasting_key
 from gmail_tui.models import (
     Attachment, Email, Summary, Thread, display_name, group_threads, parse_sender, split_addresses,
 )
@@ -32,7 +32,9 @@ from gmail_tui.tui.screens.invite import CalendarActions
 from gmail_tui.tui.screens.people import PeopleScreen, PersonCard
 from gmail_tui.tui.screens.reader import FindInput, ReaderScreen
 from gmail_tui.tui.screens.unsubscribe import unsubscribe_from
+from gmail_tui.tui.switching import SwitchActions
 from gmail_tui.tui.tasks import in_thread
+from gmail_tui.unified import Source
 
 
 BIG_BATCH = 10  # ask before changing more conversations than this
@@ -86,7 +88,7 @@ def save_attachment(item: Attachment, folder: Path) -> Path:
     raise OSError(f"Too many files named {name}")
 
 
-class MailScreen(CalendarActions, LaterActions, ReaderScreen):
+class MailScreen(SwitchActions, CalendarActions, LaterActions, ReaderScreen):
     BINDINGS = [
         ("question_mark", "toggle_keys", "All keys"),
         ("escape", "back", "Back"),
@@ -121,16 +123,19 @@ class MailScreen(CalendarActions, LaterActions, ReaderScreen):
         ("space", "mark", "Mark"),
         ("U", "undo", "Undo"),
         ("L", "lanes", "Lanes"),
+        ("grave_accent", "switch", "Switch account"),
         ("A", "app.autopilot", "Autopilot"),
         ("B", "app.edition", "Daily Edition"),
         Binding("j", "step(1)", "Down", show=False),
         Binding("k", "step(-1)", "Up", show=False),
     ]
 
-    def __init__(self, role: str = "inbox") -> None:
+    def __init__(self, role: str = "inbox", client=None, folder: Folder | None = None) -> None:
+        """Shows the active account unless given another client."""
         super().__init__()
+        self.client = client
         self.role = role
-        self.folder: Folder | None = None
+        self.folder = folder
         self.messages: list[Summary] = []
         self.threads: list[Thread] = []
         self.query_text = ""
@@ -159,9 +164,9 @@ class MailScreen(CalendarActions, LaterActions, ReaderScreen):
         yield Footer(show_command_palette=False)
 
     def on_mount(self) -> None:
-        self.client = self.app.client
-        self.moved = self.app.changes.moving(self.client)
-        self.title = self.app.account.email
+        self.client = self.client or self.app.client
+        self.moved = self._leaving()
+        self._show_name()
         self.options = self.query_one("#thread-list", OptionList)
         self.reader = self.query_one("#reader", VerticalScroll)
         self.options.focus()
@@ -170,6 +175,48 @@ class MailScreen(CalendarActions, LaterActions, ReaderScreen):
         if seconds:
             self.set_interval(max(30, seconds), self._refresh_quietly)
         self.set_interval(30, self._look_after)
+
+    # --- which account ---
+
+    def _show_name(self) -> None:
+        self.title = self.client.account.email
+
+    def source_of(self, thread: Thread) -> Source:
+        """The account and folder a conversation is really in. Every change goes there."""
+        return unified.source(self.client, self.folder.name, thread)
+
+    def account_tag(self, thread: Thread) -> str:
+        """Which account a conversation is in, if that isn't obvious."""
+        return ""
+
+    def _open_source(self) -> Source:
+        return self.source_of(self.opened)
+
+    def reading_account(self) -> Account:
+        return self._open_source().client.account
+
+    def _leaving(self) -> set[tuple[str, int]]:
+        """Mail that an earlier screen is still moving out."""
+        return {
+            place for client in unified.members(self.client)
+            for place in self._places(client, self.app.changes.moving(client))
+        }
+
+    def _places(self, client, found: set[tuple[str, int]]) -> set[tuple[str, int]]:
+        """Folders and UIDs of an account, as this screen knows them."""
+        return found if client is self.client else set()
+
+    def not_moved(self, change: Change) -> None:
+        """Show mail again that an earlier screen failed to move."""
+        folder, uids = change.args[:2]
+        back = self._places(change.function.__self__, {(folder, uid) for uid in uids})
+        if back & self.moved:
+            self.moved -= back
+            self._load(quiet=True)
+
+    def _same_account(self, thread: Thread) -> list[Summary]:
+        """What's loaded from the account that a conversation is in."""
+        return self.messages
 
     # --- list ---
 
@@ -204,24 +251,34 @@ class MailScreen(CalendarActions, LaterActions, ReaderScreen):
         finally:
             self.loading_list = False
         found = [m for m in found if (self.folder.name, m.uid) not in self.moved]
-        known = {m.uid for m in self.messages}
         if self.folder.role == "inbox" and not (more or self.query_text):
-            self.app.mail_watch.look(self.client.account.email, found)
+            self.app.mail_watch.saw(self.client, self.folder, found)
         if quiet and self.folder.role == "inbox":
-            new = [m for m in found if m.unread and m.uid > max(known, default=0)]
-            if new:
-                self.notify(
-                    display_name(new[-1].sender) if len(new) == 1 else f"{len(new)} messages",
-                    title="New mail", markup=False,
-                )
-        self.messages = (
-            self.messages + [m for m in found if m.uid not in known] if more else found
-        )
+            self._announce(self._arrivals(found))
+        self.messages = self._joined(found, more)
         for message in found:
             for _, addr in split_addresses(message.sender, message.to):
                 self.app.known_addresses[addr] = None
         self._show_list()
         self._look_after()
+
+    def _announce(self, new: list[Summary]) -> None:
+        if new:
+            self.notify(
+                display_name(new[-1].sender) if len(new) == 1 else f"{len(new)} messages",
+                title="New mail", markup=False,
+            )
+
+    def _arrivals(self, found: list[Summary]) -> list[Summary]:
+        newest = max((m.uid for m in self.messages), default=0)
+        return [m for m in found if m.unread and m.uid > newest]
+
+    def _joined(self, found: list[Summary], more: bool) -> list[Summary]:
+        """The new list, or the old one with older messages added."""
+        if not more:
+            return found
+        known = {m.uid for m in self.messages}
+        return self.messages + [m for m in found if m.uid not in known]
 
     async def _show_saved(self, page: int) -> None:
         """Start with the list as it was last time, while the server is asked."""
@@ -280,12 +337,16 @@ class MailScreen(CalendarActions, LaterActions, ReaderScreen):
         unread = sum(t.unread for t in self.threads)
         panel = self.query_one("#list-panel")
         name = f"“{self.query_text}” in {self.folder.label}" if self.query_text else self.folder.label
-        parts = [name, f"{unread} unread" if unread else "", *self._later_counts()]
+        parts = [name, f"{unread} unread" if unread else "", *self._later_counts(), *self._list_notes()]
         panel.border_title = Text(" · ".join(p for p in parts if p)).markup
         if self.marked:
             panel.border_subtitle = f"{len(self.marked)} marked · Esc: clear"
         else:
             panel.border_subtitle = "m: load more" if self.has_more else ""
+
+    def _list_notes(self) -> list[str]:
+        """Anything else to say in the title of the list."""
+        return []
 
     def _in_lanes(self) -> bool:
         return self.app.cfg["inbox"]["lanes"] and self._plain_inbox()
@@ -345,21 +406,22 @@ class MailScreen(CalendarActions, LaterActions, ReaderScreen):
     @work(exclusive=True, group="open")
     async def _open(self, thread: Thread) -> None:
         self.opened, self.emails = thread, []
+        source = self.source_of(thread)
         self.query_one("#message", Static).update("Loading…")
         self.reader.scroll_home(animate=False)
         self.add_class("reading")
         self.reader.focus()
         try:
             emails, omitted = await in_thread(
-                self.client.read_thread, self.folder.name, thread.uids, thread.key
+                source.client.read_thread, source.folder, source.thread.uids, source.thread.key
             )
         except Exception as error:
             self.query_one("#message", Static).update(f"Couldn't open this message.\n\n{error}")
             return
         self.emails = emails
-        self.revisited.add(lasting_key(thread))
-        await self.show_emails(emails, omitted, {m.uid for m in thread.messages if m.unread})
-        if thread.unread and not is_offline(self.client) and self.app.cfg["inbox"]["mark_read_on_open"]:
+        self.revisited.add(self._later_key(thread))
+        await self.show_emails(emails, omitted, {m.uid for m in source.thread.messages if m.unread})
+        if thread.unread and not is_offline(source.client) and self.app.cfg["inbox"]["mark_read_on_open"]:
             self._set_flag(thread, "\\Seen", True)
 
     def action_back(self) -> None:
@@ -418,8 +480,10 @@ class MailScreen(CalendarActions, LaterActions, ReaderScreen):
 
     def _set_flags(self, threads: list[Thread], flag: str, on: bool) -> None:
         self._show_flag(threads, flag, on)
-        for t in threads:
-            self._change(self.client.set_flag, self.folder.name, t.uids, t.key, flag, on)
+        for source in map(self.source_of, threads):
+            self._change(
+                source.client.set_flag, source.folder, source.thread.uids, source.thread.key, flag, on
+            )
 
     def _if_sure(self, threads: list[Thread], action: str, change: Callable[[], None]) -> None:
         """Change conversations and clear the marks, asking first if there are many."""
@@ -490,8 +554,9 @@ class MailScreen(CalendarActions, LaterActions, ReaderScreen):
                 self._show_list(back[0].key)
 
         def send(thread: Thread) -> Change:
+            source = self.source_of(thread)
             change = Change(
-                self.client.move, (place[0], thread.uids, thread.key, role),
+                source.client.move, (source.folder, source.thread.uids, source.thread.key, role),
                 thread=thread, snooze=snoozes[thread.key],
             )
 
@@ -499,8 +564,12 @@ class MailScreen(CalendarActions, LaterActions, ReaderScreen):
                 if self.is_attached:
                     put_back([change])
                     self._load(quiet=True)
-                elif change.snooze:
+                    return
+                if change.snooze:
                     self.app.later.put(change.snooze)
+                for screen in self.app.screen_stack:
+                    if isinstance(screen, MailScreen):
+                        screen.not_moved(change)
 
             change.failed = failed
             return self.app.changes.add(change, hold)
@@ -531,9 +600,13 @@ class MailScreen(CalendarActions, LaterActions, ReaderScreen):
             self.undos.clear()  # anything before it was sent even earlier
             self.notify(
                 "Too late to undo: the change has been sent. Trashed mail is in Trash, "
-                "archived mail in " + ("All Mail." if self.app.account.provider_id == "gmail" else "Archive."),
+                f"archived mail in {self._archive_name()}.",
                 timeout=6,
             )
+
+    def _archive_name(self) -> str:
+        gmail = {c.account.provider_id == "gmail" for c in unified.members(self.client)}
+        return " or ".join(name for name, there in (("All Mail", True), ("Archive", False)) if there in gmail)
 
     @work(exclusive=True, group="pick")
     async def action_sprint(self) -> None:
@@ -565,16 +638,21 @@ class MailScreen(CalendarActions, LaterActions, ReaderScreen):
         self.app.push_screen(ComposeScreen())
 
     def action_reply(self) -> None:
-        if email := self._open_email():
-            self.app.push_screen(ComposeScreen(compose.reply(email, self.app.account.email)))
+        self._write_reply()
 
     def action_reply_all(self) -> None:
+        self._write_reply(everyone=True)
+
+    def _write_reply(self, everyone: bool = False) -> None:
         if email := self._open_email():
-            self.app.push_screen(ComposeScreen(compose.reply(email, self.app.account.email, True)))
+            account = self.reading_account()
+            self.app.push_screen(
+                ComposeScreen(compose.reply(email, account.email, everyone), account=account)
+            )
 
     def action_forward(self) -> None:
         if email := self._open_email():
-            self.app.push_screen(ComposeScreen(compose.forward(email)))
+            self.app.push_screen(ComposeScreen(compose.forward(email), account=self.reading_account()))
 
     # --- people and lists ---
 
@@ -588,21 +666,23 @@ class MailScreen(CalendarActions, LaterActions, ReaderScreen):
         sent = self._outgoing()
         people = split_addresses(latest.to)[:1] if sent else [parse_sender(latest.sender)]
         if people and people[0][1]:
-            seen = [Record.from_summary(m, self.folder.name, sent) for m in self.messages]
-            self.app.push_screen(PersonCard(people[0][1], people[0][0], seen))
+            seen = [Record.from_summary(m, self.folder.name, sent) for m in self._same_account(thread)]
+            account = self.source_of(thread).client.account
+            self.app.push_screen(PersonCard(people[0][1], people[0][0], seen, account))
 
     @work(exclusive=True, group="pick")
     async def action_unsubscribe(self) -> None:
         if not (thread := self._target()):
             return
-        message = next((m for m in thread.messages if m.list_unsubscribe), None)
+        source = self.source_of(thread)
+        message = next((m for m in source.thread.messages if m.list_unsubscribe), None)
         name, address = parse_sender(message.sender) if message else ("", "")
         if not address:
             self.notify("This mail doesn't offer a way to unsubscribe")
             return
         await unsubscribe_from(
-            self.app, name or address, address, self.folder.name, message.uid,
-            message.list_unsubscribe, spam=self.folder.role == "spam",
+            self.app, name or address, address, source.folder, message.uid,
+            message.list_unsubscribe, spam=self.folder.role == "spam", client=source.client,
         )
 
     # --- navigation ---
@@ -629,7 +709,7 @@ class MailScreen(CalendarActions, LaterActions, ReaderScreen):
     def action_search_saved(self) -> None:
         from gmail_tui.tui.screens.search import SearchScreen
 
-        self.app.push_screen(SearchScreen(), lambda _: self._refresh_quietly())
+        self.app.push_screen(SearchScreen(self.client), lambda _: self._refresh_quietly())
 
     @on(Input.Submitted, "#search")
     def _search(self, event: Input.Submitted) -> None:

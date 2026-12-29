@@ -11,7 +11,7 @@ from test_triage_tui import ME, Client, inbox, keys, shown, text_of  # noqa: F40
 from test_tui import settle
 from textual.widgets import Button, OptionList
 
-from gmail_tui import accounts, models, templates
+from gmail_tui import accounts, config, models, templates
 from gmail_tui.accounts import Account
 from gmail_tui.client import Folder, MailError
 from gmail_tui.compose import Draft
@@ -267,7 +267,7 @@ async def test_footers_fit(inbox):  # noqa: F811
 
 def test_accounts_file_is_private():
     accounts.save_active(Account(ME, "gmail", signature="private"))
-    assert accounts._path().stat().st_mode & 0o777 == 0o600
+    assert (config.CONFIG_DIR / accounts.FILE).stat().st_mode & 0o777 == 0o600
 
 
 # --- speed and odd input ---

@@ -132,6 +132,7 @@ class MailScreen(SwitchActions, CalendarActions, FileActions, LaterActions, Read
         Binding("grave_accent", "switch", "Switch account", show=False),
         Binding("A", "app.autopilot", "Autopilot", show=False),
         Binding("B", "app.edition", "Daily Edition", show=False),
+        Binding("C", "app.ask_claude", "Ask Claude", show=False),
         Binding("j", "step(1)", "Down", show=False),
         Binding("k", "step(-1)", "Up", show=False),
     ]

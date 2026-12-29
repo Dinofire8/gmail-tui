@@ -2,7 +2,7 @@
 
 A terminal mail client for Gmail and Yahoo, built with [Textual](https://textual.textualize.io).
 
-You can read and search mail, reply, forward, send attachments, archive, star, and switch between accounts. It talks to both providers over IMAP and SMTP.
+You can read and search mail, reply, forward, send attachments, archive, star, and switch between accounts. There's a [calendar](#calendar) too. It talks to both providers over IMAP and SMTP.
 
 ## Install
 
@@ -79,12 +79,42 @@ A "Sign in with Google" button will then appear on the login screen. While the G
 | `l` | Open a link from the message |
 | `v` | Save an attachment |
 | `m` | Load older mail |
+| `i` | Calendar |
+| `E` | Make an event from the open message |
+| `I` | Answer the invitation in the open message |
 | `Ctrl+R` | Refresh |
 | `Ctrl+S` | Send, while composing |
 | `?` | Show all keys |
 | `Ctrl+Q` | Quit |
 
 In Gmail, search accepts the same operators as the website, such as `from:sam has:attachment`. In Yahoo it's a plain text search.
+
+## Calendar
+
+Press `i` on the home screen or in your mail. Busier days are darker, and the pane next to the month lists what's coming up.
+
+Press `n` and type an event the way you'd say it. You see what was understood before you save it:
+
+- `lunch with Sam fri 1pm for 90m at Luigi's`
+- `standup every weekday 9:30 until 3 mar`
+- `trip to Rome jan 12-14`
+
+| Key | Action |
+| --- | --- |
+| `h` `j` `k` `l` or arrows | Move by day or week |
+| `[` `]` | Move by month |
+| `t` / `g` | Go to today / to a date |
+| `Tab` | Switch between the month and the list |
+| `Enter` | Open |
+| `n` / `e` / `d` | Add / edit / delete an event |
+| `f` | Find free time in working hours |
+| `s` | Subscriptions |
+
+Events are kept in `~/.config/gmail-tui/calendar.ics`, a standard iCalendar file. They aren't uploaded anywhere. Reminders only appear while gmail-tui is running.
+
+To see your Google or Yahoo calendar, press `s` and add its private iCal address. It's read-only. Anyone who has that address can read the calendar, so it's kept where your app passwords are, and only `https` works.
+
+When a message has an invitation, press `I` to accept, decline or answer maybe. Accepting adds it to your calendar here. Your answer is emailed to the organizer unless you turn that off, and nothing is sent until you choose.
 
 ## Settings
 
@@ -94,6 +124,7 @@ Choose Settings on the home screen to change:
 - how many messages load at a time, and how often the inbox refreshes
 - whether opening a message marks it as read
 - where attachments are saved
+- when the week starts, and when to remind you of events
 - your name and signature, for the current account
 
 Settings are stored in `~/.config/gmail-tui/config.json`, which you can also edit by hand. `gmail-tui --init-config` creates it with the defaults.

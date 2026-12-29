@@ -18,6 +18,13 @@ def _parser() -> argparse.ArgumentParser:
         "--demo", action="store_true", help="try the app with a made-up mailbox, without an account"
     )
     parser.add_argument(
+        "--mcp", action="store_true",
+        help="let an assistant such as Claude Code use your mail (it starts this itself)",
+    )
+    parser.add_argument(
+        "--mcp-setup", action="store_true", help="add the mail tools and skill to Claude Code, then exit"
+    )
+    parser.add_argument(
         "--install-desktop", action="store_true", help="add gmail-tui to the app launcher, then exit"
     )
     parser.add_argument(
@@ -85,6 +92,12 @@ def _run(args: argparse.Namespace, link: str) -> int:
         created = config.create_default_config()
         print(f"{'Created' if created else 'Already exists:'} {config.CONFIG_PATH}")
         return 0
+    if args.mcp_setup:
+        from gmail_tui.assistant import launch
+
+        return launch.setup()
+    if args.mcp:
+        return _serve(args.demo)
     link = link or launcher.unpack(args.link)
     if args.demo:
         from gmail_tui.demo import run
@@ -102,6 +115,22 @@ def _run(args: argparse.Namespace, link: str) -> int:
         app.link = link
         app.run()
         return app.return_code or 0
+
+
+def _serve(demo: bool) -> int:
+    """The mail tools. Standard output belongs to them, so nothing else may be printed there."""
+    from gmail_tui import instance
+    from gmail_tui.assistant import server
+
+    if demo:
+        server.run(demo=True)
+        return 0
+    with instance.running() as free:
+        if not free:
+            print("A backup is being restored. Try again when that's done.", file=sys.stderr)
+            return 1
+        server.run()
+        return 0
 
 
 def _desktop(install: bool) -> int:

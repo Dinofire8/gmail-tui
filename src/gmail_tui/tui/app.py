@@ -63,6 +63,7 @@ class GmailApp(App):
     ]
     COMMANDS = {Commands}
     lasting = True  # files are still there after closing
+    is_demo = False
 
     def __init__(self) -> None:
         keys.name_all(type(self))
@@ -247,6 +248,12 @@ class GmailApp(App):
             return
         self.push_screen(ComposeScreen(found.draft, written=True))
         self.notify(found.note, timeout=10, markup=False)
+
+    @work(exclusive=True, group="claude")
+    async def action_ask_claude(self) -> None:
+        from gmail_tui.tui.claude import ask_claude
+
+        await ask_claude(self)
 
     def action_undo_send(self) -> None:
         if self.sender.can_undo_by_key() and not isinstance(self.screen, ModalScreen):

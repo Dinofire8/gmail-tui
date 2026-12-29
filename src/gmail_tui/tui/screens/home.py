@@ -36,6 +36,7 @@ class HomeScreen(SwitchActions, Screen):
         Binding("B", "open('edition')", "Daily Edition", show=False),
         Binding("0", "open('all')", "All inboxes", show=False),
         ("grave_accent", "switch", "Switch account"),
+        Binding("C", "app.ask_claude", "Ask Claude", show=False),
         Binding("H", "open('shelf')", "The Shelf", show=False),
         ("question_mark", "app.cheat_sheet", "All keys"),
         ("q", "app.quit", "Quit"),

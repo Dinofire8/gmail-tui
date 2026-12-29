@@ -10,6 +10,7 @@ OPTIONS = {
     "--init-config": "write a config file you can edit",
     "--install-desktop": "add gmail-tui to the app launcher",
     "--remove-desktop": "take gmail-tui out of the app launcher",
+    "--mcp-setup": "add the mail tools to Claude Code",
     "--completions": "print completions for a shell",
     "--version": "show the version",
     "--help": "show help",

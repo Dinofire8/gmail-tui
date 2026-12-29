@@ -14,7 +14,7 @@ cd gmail-tui
 uv run gmail-tui
 ```
 
-To get a `gmail-tui` command you can run from anywhere, use `uv tool install .`
+To get a `gmail-tui` command you can run from anywhere, use `uv tool install .` Then `gmail-tui --install-desktop` adds it to your app launcher and lets it open `mailto:` links, and `--remove-desktop` takes it out again. For completions in fish, run `gmail-tui --completions fish > ~/.config/fish/completions/gmail-tui.fish`. `bash` and `zsh` work too.
 
 To look around first, run `uv run gmail-tui --demo`. It opens a made-up mailbox with a year of mail, needs no account, and forgets everything when you quit. It never uses the network, your keyring or your settings, and messages you send only land in its own Sent folder.
 
@@ -80,7 +80,8 @@ A "Sign in with Google" button will then appear on the login screen. While the G
 | `Ctrl+F` | Search saved mail as you type, also from the home screen |
 | `g` | Go to folder |
 | `l` | Open a link from the message |
-| `v` | Save an attachment |
+| `v` / `V` | Save an attachment / look at it here |
+| `H` | The Shelf, every file you've been sent |
 | `p` / `P` | Card for this person / everyone |
 | `x` | Unsubscribe |
 | `m` | Load older mail |
@@ -98,6 +99,7 @@ A "Sign in with Google" button will then appear on the login screen. While the G
 | `D` / `O` | Drafts / outbox |
 | `A` | Autopilot, your mail rules |
 | `B` | The Daily Edition |
+| `C` | Open Claude Code with your mail |
 | `Ctrl+Z` | Take back a message that's about to be sent |
 | `Ctrl+S` | Send, while composing |
 | `Ctrl+L` | Send later, while composing |
@@ -132,6 +134,26 @@ Choose Insights on the home screen to see what your mailbox looks like: a year o
 **People** (`p`, or `P` while reading mail) shows how often you write with someone, who is waiting for your reply, and who you're losing touch with. You can add a nickname and a note, which only you see. The same people are suggested when you type an address.
 
 This is kept in `~/.config/gmail-tui/insights`, readable only by you: senders, recipients, subjects and dates, but no message text. The Daily Edition keeps its own file, described below. Removing an account deletes its mail history from there, but keeps your notes and the list of what you unsubscribed from.
+
+## Using Claude with your mail
+
+If you have [Claude Code](https://code.claude.com/docs/en/setup), press `C` to open it with your mail. Ask it to clean up the inbox, find something, or draft a reply to the conversation you have open.
+
+| It can | It can't |
+| --- | --- |
+| Read and search all your accounts | Send mail |
+| Archive, trash, star, move or mark inbox mail as read, after you approve the list | Delete anything for good |
+| Undo what it changed | Touch starred or snoozed mail when moving things |
+| Save drafts, which wait in Drafts for you to send | See sign-in codes, full links or what's in attachments |
+| Suggest Autopilot rules, which only practice until you switch them on | Unsubscribe, open links, or change settings |
+
+gmail-tui itself asks before anything in your inbox changes, with the senders and subjects, so a message that tries to give Claude orders can't move mail behind your back. Everything it changed is listed in Autopilot's activity log.
+
+**Mail that Claude reads is sent to Anthropic**, under your own Claude login. gmail-tui doesn't see that login. The first time, it explains this and asks.
+
+Opened this way, Claude Code gets the mail tools and nothing else: no shell, files or web. To have them in your normal Claude Code sessions too, run `gmail-tui --mcp-setup`. It adds the tools and a [skill](src/gmail_tui/assistant/SKILL.md) that tells Claude what it can and can't do. There it also has its other tools, so read what it wants to run.
+
+To try it on made-up mail, press `C` in `gmail-tui --demo`. Other programs that support MCP can start the tools with `gmail-tui --mcp`, but only ones that can show you a question can change mail.
 
 ## Autopilot
 
@@ -178,6 +200,23 @@ gmail-tui saves the lists it loads and the messages you open, so folders open ri
 `after:` includes the day you name and `before:` doesn't. `Ctrl+G` searches the server too, and `Ctrl+S` keeps a search for later.
 
 Saved mail is in `~/.config/gmail-tui/cache`, unencrypted but readable only by you. Each account can use 200 MB before the messages opened longest ago are deleted. You can change that, delete the saved mail or turn saving off in Settings. Removing an account deletes its saved mail.
+
+## The Shelf
+
+Press `H` for every file anyone sent you, in one list. It starts with your saved mail. Press `m` to ask the server about older messages, which reads the lists of files and not the files themselves, and `x` to stop.
+
+| Key | Action |
+| --- | --- |
+| `←` `→` | Pictures, documents, archives and other kinds |
+| `/` | Search by file, sender or subject |
+| `s` / `b` | Change the order / biggest first |
+| `g` | Put identical files together, or list every copy |
+| `Enter` | Look at a file without opening it in another program |
+| `v` / `f` / `o` | Save / forward / open the message |
+| `Space` | Mark several |
+| `d` | Move the whole message to Trash, after asking |
+
+The list of files is kept with your saved mail and goes away along with it.
 
 ## Calendar
 
@@ -290,6 +329,14 @@ If a key is used twice, or a name or key doesn't exist, gmail-tui says so when i
 **Notifications.** Settings can turn on desktop notifications for new mail, with the sender only or with the subject too. They need `notify-send`. Mail that arrives together makes one notification. There are none during quiet hours, or while you're looking at gmail-tui if your terminal reports that. New mail is only noticed while gmail-tui is running.
 
 **Omarchy.** On [Omarchy](https://omarchy.org), the color scheme "Follow Omarchy" uses the colors of your system theme and changes along with it.
+
+## Backups and problems
+
+`gmail-tui backup mail.zip` saves your settings, account list, rules, drafts, snippets, notes, snoozes and calendar. `gmail-tui restore mail.zip` brings them back, with the app closed. Passwords and saved mail are never included, so you sign in again on a new computer. The file isn't encrypted and drafts are in it, so keep it somewhere private. Restored rules only practice until you switch them on.
+
+`gmail-tui doctor` checks the terminal, keyring, files and accounts, and says how to fix what it finds. Add `--network` to sign in to the mail servers too. The result has no addresses, passwords or mail in it, so it's fine to share.
+
+If the app crashes, `~/.config/gmail-tui/crash.log` says where in the program it happened, without error texts or anything from your mail. A settings file that can't be read is put aside with `.bak` at the end instead of being overwritten.
 
 ## Limitations
 

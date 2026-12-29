@@ -38,6 +38,7 @@ def isolated(tmp_path):
     monkeypatch.setattr(desktop, "_run", lambda command: None)
     monkeypatch.setattr(omarchy, "folders", lambda: [tmp_path / "omarchy" / "current"])
     monkeypatch.setattr(jsonfile, "notices", [])
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))  # for the launcher entry
     opened = []
     previous = keyring.get_keyring()
     keyring.set_keyring(MemoryKeyring())

@@ -34,6 +34,11 @@ DEFAULT_CONFIG = {
         "undo_seconds": 10,
         "markdown": False,
     },
+    "offline": {
+        "save_mail": True,
+        "fetch_ahead": True,
+        "max_mb": 200,
+    },
     "downloads": "~/Downloads",
 }
 

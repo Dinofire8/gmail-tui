@@ -88,24 +88,25 @@ def save_attachment(item: Attachment, folder: Path) -> Path:
 
 
 class MailScreen(CalendarActions, LaterActions, ReaderScreen):
+    # The footer has what fits in 120 columns: more is cut off, and slow to redraw.
+    # The rest is under "All keys".
     BINDINGS = [
         ("question_mark", "toggle_keys", "All keys"),
         ("escape", "back", "Back"),
         ("T", "sprint", "Sprint"),
         ("c", "compose", "Compose"),
         ("r", "reply", "Reply"),
-        ("a", "reply_all", "Reply all"),
-        ("f", "forward", "Forward"),
+        Binding("a", "reply_all", "Reply all", show=False),
+        Binding("f", "forward", "Forward", show=False),
         ("e", "move('archive')", "Archive"),
         ("d", "move('trash')", "Trash"),
         ("z", "snooze", "Snooze"),
-        ("u", "toggle_unread", "Read/unread"),
+        Binding("u", "toggle_unread", "Read/unread", show=False),
         ("s", "toggle_star", "Star"),
         ("slash", "search", "Search"),
-        Binding("ctrl+f", "search_saved", "Search saved mail", priority=True),
+        Binding("ctrl+f", "search_saved", "Search saved mail", show=False, priority=True),
         ("g", "folders", "Folders"),
-        ("space", "mark", "Mark"),
-        # The rest is under "All keys". A longer footer is cut off, and slow to redraw.
+        Binding("space", "mark", "Mark", show=False),
         Binding("l", "links", "Links", show=False),
         Binding("v", "attachments", "Save files", show=False),
         Binding("p", "person", "Person", show=False),
@@ -123,6 +124,8 @@ class MailScreen(CalendarActions, LaterActions, ReaderScreen):
         Binding("W", "waiting", "Waiting on", show=False),
         Binding("U", "undo", "Undo", show=False),
         Binding("L", "lanes", "Lanes", show=False),
+        Binding("A", "app.autopilot", "Autopilot", show=False),
+        Binding("B", "app.edition", "Daily Edition", show=False),
         Binding("j", "step(1)", "Down", show=False),
         Binding("k", "step(-1)", "Up", show=False),
     ]
@@ -207,6 +210,8 @@ class MailScreen(CalendarActions, LaterActions, ReaderScreen):
             self.loading_list = False
         found = [m for m in found if (self.folder.name, m.uid) not in self.moved]
         known = {m.uid for m in self.messages}
+        if self.folder.role == "inbox" and not (more or self.query_text):
+            self.app.mail_watch.look(self.client.account.email, found)
         if quiet and self.loaded and self.folder.role == "inbox":
             new = [m for m in found if m.unread and m.uid > max(known, default=0)]
             if new:
@@ -387,10 +392,7 @@ class MailScreen(CalendarActions, LaterActions, ReaderScreen):
             self.app.pop_screen()
 
     def action_toggle_keys(self) -> None:
-        if self.query("HelpPanel"):
-            self.app.action_hide_help_panel()
-        else:
-            self.app.action_show_help_panel()
+        self.app.action_cheat_sheet()
 
     def action_step(self, step: int) -> None:
         if self.focused is self.reader:

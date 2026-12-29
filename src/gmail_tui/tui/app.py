@@ -8,11 +8,16 @@ from textual.color import Color
 from textual.screen import ModalScreen
 from textual.theme import Theme
 
-from gmail_tui import accounts, people, search, store
+from gmail_tui import accounts, omarchy, people, search, store
 from gmail_tui.accounts import Account
 from gmail_tui.client import MailClient
 from gmail_tui.config import CUSTOM, DEFAULT_CONFIG, load_config
 from gmail_tui.offline import CachedClient
+from gmail_tui.tui import keys
+from gmail_tui.tui.mail_watch import MailWatch
+from gmail_tui.tui.palette import Commands
+from gmail_tui.tui.screens.cheatsheet import CheatSheetScreen
+from gmail_tui.tui.autopilot import Pilot
 from gmail_tui.tui.screens.choice import Choice
 from gmail_tui.tui.calendar_watch import CalendarWatch
 from gmail_tui.later import Later
@@ -22,6 +27,7 @@ from gmail_tui.tui.screens.dialogs import Confirm
 from gmail_tui.tui.screens.home import HomeScreen
 from gmail_tui.tui.screens.login import LoginScreen
 from gmail_tui.tui.screens.saved import DraftsScreen, OutboxScreen
+from gmail_tui.tui.screens.welcome import WelcomeScreen
 from gmail_tui.tui.sending import Sender, quit_question
 from gmail_tui.tui.tasks import in_thread
 
@@ -37,6 +43,9 @@ def make_theme(name: str, colors: dict) -> Theme:
         panel=colors["surface"],
         foreground=colors["text"],
         dark=Color.parse(colors["background"]).brightness < 0.5,
+        error=colors.get("error"),
+        warning=colors.get("warning"),
+        success=colors.get("success"),
         variables={"text-muted": colors["text_muted"], "border": colors["border"]},
     )
 
@@ -48,9 +57,13 @@ class GmailApp(App):
     BINDINGS = [
         Binding("ctrl+q", "quit", "Quit", show=False),
         Binding("ctrl+z", "undo_send", "Undo send", show=False),
+        Binding("ctrl+p", "command_palette", "Commands", show=False, priority=True),
+        Binding("question_mark", "cheat_sheet", "All keys", show=False),
     ]
+    COMMANDS = {Commands}
 
     def __init__(self) -> None:
+        keys.name_all(type(self))
         super().__init__()
         self.cfg, self.config_warning = load_config()
         self.account: Account | None = None
@@ -58,24 +71,39 @@ class GmailApp(App):
         self.known_addresses: dict[str, None] = {}
         self.pending = 0  # changes still on their way to the server
         self.sender = Sender(self)
+        self.mail_watch = MailWatch(self)
+        self.omarchy_stamp: tuple | None = None
         self.calendar_watch = CalendarWatch(self)
         self.changes = ChangeQueue(self)
         self.later = Later(lambda text: self.notify(text, severity="warning", markup=False))
+        self.pilot = Pilot(self)
         self.register_theme(make_theme("purple", DEFAULT_CONFIG["theme"]))
 
     def apply_colors(self, scheme: str, colors: dict) -> None:
-        if scheme == CUSTOM:
+        if scheme == omarchy.OMARCHY:
+            self.omarchy_stamp = omarchy.stamp()
+            colors = omarchy.load()
+        if scheme in (CUSTOM, omarchy.OMARCHY) and colors:
             # Re-registering doesn't restyle an active theme, so alternate names.
-            name = "custom-b" if self.theme == "custom-a" else "custom-a"
+            name = f"{scheme}-b" if self.theme == f"{scheme}-a" else f"{scheme}-a"
             self.register_theme(make_theme(name, colors))
             self.theme = name
         else:
             self.theme = scheme if scheme in self.available_themes else "purple"
 
+    def _follow_omarchy(self) -> None:
+        if not self.theme.startswith("omarchy-"):
+            return
+        stamp = omarchy.stamp()
+        # While Omarchy is switching there may be no theme for a moment.
+        if stamp and stamp != self.omarchy_stamp and omarchy.load():
+            self.apply_colors(omarchy.OMARCHY, {})
+
     def on_mount(self) -> None:
         self.apply_colors(self.cfg["color_scheme"], self.cfg["theme"])
         if self.config_warning:
             self.notify(self.config_warning, severity="warning", timeout=10, markup=False)
+        self.apply_keys()
         self.apply_offline()
         saved = accounts.load_accounts()
         if saved:
@@ -85,6 +113,9 @@ class GmailApp(App):
         if not saved:
             self.push_screen(LoginScreen())
         self.sender.start()
+        self.mail_watch.start()
+        self.set_interval(2, self._follow_omarchy)
+        self.pilot.start()
 
     def make_client(self, account: Account, secret: str | None = None) -> MailClient:
         return CachedClient(
@@ -126,11 +157,39 @@ class GmailApp(App):
                 known = dict.fromkeys(people.suggestions(everyone))
                 self.known_addresses = known | self.known_addresses
 
+    def apply_keys(self) -> None:
+        if wrong := keys.problems(self, self.cfg["keys"]):
+            self.notify(
+                "\n".join(f"• {line}" for line in wrong), title="Check the keys in config.json",
+                severity="warning", timeout=15, markup=False,
+            )
+        self.set_keymap(self.cfg["keys"])
+
+    def action_cheat_sheet(self) -> None:
+        self.push_screen(CheatSheetScreen(keys.screen_section(self.screen)))
+
+    def action_welcome(self) -> None:
+        self.push_screen(WelcomeScreen())
+
+    def action_command_palette(self) -> None:
+        if not isinstance(self.screen, ModalScreen):  # a question comes first
+            super().action_command_palette()
+
     def action_drafts(self) -> None:
         self.push_screen(DraftsScreen())
 
     def action_outbox(self) -> None:
         self.push_screen(OutboxScreen())
+
+    def action_autopilot(self) -> None:
+        from gmail_tui.tui.screens.autopilot import AutopilotScreen
+        if self.client:
+            self.push_screen(AutopilotScreen())
+
+    def action_edition(self) -> None:
+        from gmail_tui.tui.screens.edition import EditionScreen
+        if self.client:
+            self.push_screen(EditionScreen())
 
     def action_undo_send(self) -> None:
         if self.sender.can_undo_by_key() and not isinstance(self.screen, ModalScreen):

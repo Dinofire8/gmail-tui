@@ -31,6 +31,8 @@ class HomeScreen(Screen):
         Binding("6", "open('insights')", "Insights", show=False),
         ("ctrl+f", "open('search')", "Search saved mail"),
         Binding("i", "open('calendar')", "Calendar", show=False),
+        Binding("A", "open('autopilot')", "Autopilot", show=False),
+        Binding("B", "open('edition')", "Daily Edition", show=False),
         ("q", "app.quit", "Quit"),
         Binding("j", "step(1)", "Down", show=False),
         Binding("k", "step(-1)", "Up", show=False),
@@ -51,6 +53,8 @@ class HomeScreen(Screen):
                 Option("D  Drafts", id="drafts"),
                 Option("O  Outbox", id="outbox"),
                 Option("i  Calendar", id="calendar"),
+                Option("A  Autopilot", id="autopilot"),
+                Option("B  Daily Edition", id="edition"),
                 Option("q  Quit", id="quit"),
                 id="menu",
             )
@@ -100,6 +104,10 @@ class HomeScreen(Screen):
             self.app.push_screen(InsightsScreen())
         elif target == "search":
             self.app.push_screen(SearchScreen())
+        elif target == "autopilot":
+            self.app.action_autopilot()
+        elif target == "edition":
+            self.app.action_edition()
         elif target == "compose":
             self.app.push_screen(ComposeScreen())
         else:

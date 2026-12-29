@@ -16,6 +16,8 @@ uv run gmail-tui
 
 To get a `gmail-tui` command you can run from anywhere, use `uv tool install .`
 
+To look around first, run `uv run gmail-tui --demo`. It opens a made-up mailbox with a year of mail, needs no account, and forgets everything when you quit. It never uses the network, your keyring or your settings, and messages you send only land in its own Sent folder.
+
 ## Signing in
 
 Your normal password won't work. Both providers want an app password instead: a separate code that works for one app and can be cancelled at any time. The login screen shows these same steps, with buttons that open the right pages.
@@ -93,10 +95,13 @@ A "Sign in with Google" button will then appear on the login screen. While the G
 | `L` | Group the inbox into lanes |
 | `Ctrl+R` | Refresh |
 | `D` / `O` | Drafts / outbox |
+| `A` | Autopilot, your mail rules |
+| `B` | The Daily Edition |
 | `Ctrl+Z` | Take back a message that's about to be sent |
 | `Ctrl+S` | Send, while composing |
 | `Ctrl+L` | Send later, while composing |
-| `?` | Show all keys |
+| `Ctrl+P` | Find any action, folder, account or color scheme by name |
+| `?` | Show all keys, and change them |
 | `Ctrl+Q` | Quit |
 
 In Gmail, search accepts the same operators as the website, such as `from:sam has:attachment`. In Yahoo it's a plain text search.
@@ -125,7 +130,35 @@ Choose Insights on the home screen to see what your mailbox looks like: a year o
 
 **People** (`p`, or `P` while reading mail) shows how often you write with someone, who is waiting for your reply, and who you're losing touch with. You can add a nickname and a note, which only you see. The same people are suggested when you type an address.
 
-This is kept in `~/.config/gmail-tui/insights`, readable only by you: senders, recipients, subjects and dates, but no message text. Removing an account deletes its mail history from there, but keeps your notes and the list of what you unsubscribed from.
+This is kept in `~/.config/gmail-tui/insights`, readable only by you: senders, recipients, subjects and dates, but no message text. The Daily Edition keeps its own file, described below. Removing an account deletes its mail history from there, but keeps your notes and the list of what you unsubscribed from.
+
+## Autopilot
+
+Press `A` to make rules that tidy your mail. Press `n` and write one the way you'd say it, or fill in the form next to it:
+
+- `newsletters from *@example.com older than 7 days → archive`
+- `from my boss → star`, if you gave someone that nickname in People
+- `subject contains "invoice" → move to Bills`
+
+While you type, it shows how it understood the rule and which mail in your inbox matches. If it doesn't know a word, it says so and won't save the rule. Senders are compared by their whole address, unless you write `from containing`.
+
+**A new rule only practices.** It lists what it would have done and changes nothing until you switch it on with `o`. Changing what a rule does puts it back to practicing.
+
+Rules run only while gmail-tui is open, for the account you're using, on mail that arrives in the inbox after the rule is switched on. `r` runs one on mail that's already there, after showing how many messages it would touch. Rules never archive, trash or move starred mail or a conversation with a star in it, leave snoozed mail alone, and never delete anything for good.
+
+If a rule wants to touch more than 25 messages at once, it pauses and asks. You can change that number for each rule.
+
+Press `f` for the other pages. **Suggestions** come from your Insights history, such as newsletters you never open. **Activity** lists everything the rules did. `z` puts it back, and rules leave that mail alone afterwards.
+
+## The Daily Edition
+
+Press `B` for a front page made from your mail: the conversation most likely to need you, others that wait for an answer, newsletters in brief, some numbers, and mail from this day in earlier years. Move with the arrows and press `Enter` to open anything.
+
+Each item says why it was picked. That's done by counting simple points on this computer, such as whether you've written to the person before or the subject asks a question. No AI or other service is involved, and nothing is marked as read.
+
+It's printed once a day and kept until the next one. `Ctrl+R` prints it again. It knows more after Insights has read your mail.
+
+Rules, their activity and the last edition are kept in `~/.config/gmail-tui/insights`, unencrypted but readable only by you. Removing an account deletes them. They include senders, subjects and, for the front page, the first lines of some messages.
 
 ## Offline mail and instant search
 
@@ -212,6 +245,7 @@ Copying needs a terminal that lets programs use the clipboard.
 Choose Settings on the home screen to change:
 
 - the color scheme, from a list or with your own colors
+- desktop notifications for new mail, and quiet hours
 - how many messages load at a time, and how often the inbox refreshes
 - whether opening a message marks it as read
 - where attachments are saved
@@ -221,6 +255,25 @@ Choose Settings on the home screen to change:
 - your name and signature, for the current account
 
 Settings are stored in `~/.config/gmail-tui/config.json`, which you can also edit by hand. `gmail-tui --init-config` creates it with the defaults.
+
+## Making it yours
+
+**Commands.** `Ctrl+P` lists everything the current screen can do, with its key, and takes you to any other screen. Type a few letters of what you want. Folders, accounts and color schemes show up once you type.
+
+**Keys.** `?` shows every key. Press `e` on one to change it, or edit `config.json`. The names are the ones in the right column of that list:
+
+```json
+"keys": {
+  "mail.archive": "b",
+  "mail.refresh": "ctrl+r,f6"
+}
+```
+
+If a key is used twice, or a name or key doesn't exist, gmail-tui says so when it starts.
+
+**Notifications.** Settings can turn on desktop notifications for new mail, with the sender only or with the subject too. They need `notify-send`. Mail that arrives together makes one notification. There are none during quiet hours, or while you're looking at gmail-tui if your terminal reports that. New mail is only noticed while gmail-tui is running.
+
+**Omarchy.** On [Omarchy](https://omarchy.org), the color scheme "Follow Omarchy" uses the colors of your system theme and changes along with it.
 
 ## Limitations
 

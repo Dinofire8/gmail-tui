@@ -40,6 +40,11 @@ DEFAULT_CONFIG = {
         "fetch_ahead": True,
         "max_mb": 200,
     },
+    "notifications": {
+        "desktop": "off",  # or "sender" or "subject"
+        "quiet_hours": "22:00-07:00",
+    },
+    "keys": {},  # such as {"mail.archive": "b"}
     "calendar": {
         "week_starts_monday": True,
         "reminders": True,
@@ -75,6 +80,10 @@ def load_config() -> tuple[dict, str | None]:
     ignored = []
     for key, value in user.items():
         default = merged.get(key)
+        if key == "keys" and isinstance(value, dict):  # tui/keys.py checks the names
+            merged[key] = {n: k for n, k in value.items() if isinstance(k, str) and k.strip()}
+            ignored += [f"keys.{n}" for n in value if n not in merged[key]]
+            continue
         if isinstance(default, dict) and isinstance(value, dict):
             for name, item in value.items():
                 if name not in default:
@@ -111,7 +120,8 @@ def save_config(cfg: dict) -> None:
         os.replace(CONFIG_PATH, CONFIG_PATH.with_suffix(".json.bak"))
         data = {}
     for key, value in cfg.items():
-        if isinstance(value, dict) and isinstance(data.get(key), dict):
+        # A key that was put back to its default has to go from the file too.
+        if key != "keys" and isinstance(value, dict) and isinstance(data.get(key), dict):
             data[key].update(value)
         else:
             data[key] = value

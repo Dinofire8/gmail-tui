@@ -9,6 +9,7 @@ from textual.widgets import Button, Footer, Input, Label, RadioButton, RadioSet,
 
 from gmail_tui import accounts, auth
 from gmail_tui.accounts import PROVIDERS, Account, detect_provider
+from gmail_tui.tui.screens import welcome
 from gmail_tui.tui.tasks import in_thread
 
 TWO_STEP_URL = "https://myaccount.google.com/signinoptions/twosv"
@@ -169,6 +170,7 @@ class LoginScreen(Screen[bool]):
             client = self.app.make_client(account, secret)
             await in_thread(client.check)
             in_keyring = await in_thread(auth.save_secret, account.email, secret)
+            first = not accounts.load_accounts()
             accounts.save_active(account)
         except Exception as error:
             text = str(error)
@@ -191,3 +193,5 @@ class LoginScreen(Screen[bool]):
             )
         self.app.notify(f"Signed in as {account.email}", markup=False)
         self.dismiss(True)
+        if first and welcome.is_due():
+            self.app.call_later(self.app.action_welcome)

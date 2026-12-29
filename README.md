@@ -2,7 +2,7 @@
 
 A terminal mail client for Gmail and Yahoo, built with [Textual](https://textual.textualize.io).
 
-You can read and search mail, reply, forward, send attachments, archive, star, and switch between accounts. It talks to both providers over IMAP and SMTP.
+You can read and search mail, reply, forward, send attachments, archive, star, and switch between accounts. Drafts save themselves, and messages can be taken back or scheduled. It talks to both providers over IMAP and SMTP.
 
 ## Install
 
@@ -80,11 +80,28 @@ A "Sign in with Google" button will then appear on the login screen. While the G
 | `v` | Save an attachment |
 | `m` | Load older mail |
 | `Ctrl+R` | Refresh |
+| `D` / `O` | Drafts / outbox |
+| `Ctrl+Z` | Take back a message that's about to be sent |
 | `Ctrl+S` | Send, while composing |
+| `Ctrl+L` | Send later, while composing |
 | `?` | Show all keys |
 | `Ctrl+Q` | Quit |
 
 In Gmail, search accepts the same operators as the website, such as `from:sam has:attachment`. In Yahoo it's a plain text search.
+
+## Writing and sending
+
+Messages are saved as you type, attachments included. Closing one keeps it in Drafts, and `F8` discards it.
+
+After `Ctrl+S` there are 10 seconds to change your mind. A bar counts down, and `Ctrl+Z` opens the message again as it was. If a message looks unfinished, for example if it mentions an attachment that isn't there, you're asked first.
+
+`Ctrl+L` sends later. Type a time such as `in 2 hours`, `tomorrow 8am` or `mon 9:00`, and the exact date is shown before you confirm. Messages are sent only while gmail-tui is running. Any that came due while it was closed go out the next time you open it, after a short countdown.
+
+Messages that couldn't be sent stay in the outbox until you retry, edit or delete them. If the app or the connection died in the middle of sending, the outbox says the message may have been sent and never retries by itself. It can look in your Sent folder to find out.
+
+`Ctrl+T` inserts a snippet. `{name}`, `{date}` and a few others are filled in, and `Ctrl+N` jumps to the blanks that are left. `Ctrl+G` turns on Markdown, which sends formatted text along with a plain copy.
+
+Drafts, the outbox and snippets are kept in `~/.config/gmail-tui`, unencrypted but readable only by you.
 
 ## Settings
 
@@ -94,13 +111,14 @@ Choose Settings on the home screen to change:
 - how many messages load at a time, and how often the inbox refreshes
 - whether opening a message marks it as read
 - where attachments are saved
+- how long you can take back a sent message, and whether to write in Markdown
 - your name and signature, for the current account
 
 Settings are stored in `~/.config/gmail-tui/config.json`, which you can also edit by hand. `gmail-tui --init-config` creates it with the defaults.
 
 ## Limitations
 
-- Drafts aren't saved. Closing a message discards it, after asking.
+- Drafts are kept on this computer. They don't appear in your provider's Drafts folder, or the other way around.
 - HTML mail is shown as text, without images.
 - Nothing is cached, so you need a connection to read mail.
 

@@ -26,6 +26,10 @@ REFRESH = [
     ("Every 30 seconds", 30), ("Every minute", 60), ("Every 2 minutes", 120),
     ("Every 5 minutes", 300), ("Every 15 minutes", 900), ("Off", 0),
 ]
+UNDO = [
+    ("Off", 0), ("5 seconds", 5), ("10 seconds", 10), ("20 seconds", 20), ("30 seconds", 30),
+    ("1 minute", 60),
+]
 PAGE = [(str(n), n) for n in (20, 50, 100, 200)]
 
 
@@ -82,6 +86,16 @@ class SettingsScreen(Screen):
             with Horizontal(classes="field"):
                 yield Label("Save attachments in")
                 yield Input(cfg["downloads"], id="downloads")
+            yield Static("Writing", classes="section")
+            with Horizontal(classes="field"):
+                yield Label("Time to undo sending")
+                yield Select(
+                    including(UNDO, cfg["compose"]["undo_seconds"], " seconds"),
+                    value=cfg["compose"]["undo_seconds"], allow_blank=False, id="undo_seconds",
+                )
+            with Horizontal(classes="field"):
+                yield Label("Write in Markdown")
+                yield Switch(cfg["compose"]["markdown"], id="markdown")
             if account:
                 yield Static(f"Account: {account.email}", classes="section", markup=False)
                 with Horizontal(classes="field"):
@@ -106,6 +120,8 @@ class SettingsScreen(Screen):
         for key in ("max_results", "refresh_seconds"):
             cfg["inbox"][key] = self.query_one(f"#{key}", Select).value
         cfg["inbox"]["mark_read_on_open"] = self.query_one("#mark_read_on_open", Switch).value
+        cfg["compose"]["undo_seconds"] = self.query_one("#undo_seconds", Select).value
+        cfg["compose"]["markdown"] = self.query_one("#markdown", Switch).value
         cfg["downloads"] = self.query_one("#downloads", Input).value.strip()
         if not self.app.account:
             return cfg, "", ""

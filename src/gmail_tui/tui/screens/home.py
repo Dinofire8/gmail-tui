@@ -23,6 +23,8 @@ class HomeScreen(Screen):
         ("3", "open('compose')", "Compose"),
         ("4", "open('accounts')", "Accounts"),
         ("5", "open('settings')", "Settings"),
+        ("D", "app.drafts", "Drafts"),
+        ("O", "app.outbox", "Outbox"),
         ("q", "app.quit", "Quit"),
     ]
 
@@ -36,6 +38,8 @@ class HomeScreen(Screen):
                 Option("3  Compose", id="compose"),
                 Option("4  Accounts", id="accounts"),
                 Option("5  Settings", id="settings"),
+                Option("D  Drafts", id="drafts"),
+                Option("O  Outbox", id="outbox"),
                 Option("q  Quit", id="quit"),
                 id="menu",
             )
@@ -61,6 +65,10 @@ class HomeScreen(Screen):
 
         if target == "quit":
             self.run_worker(self.app.action_quit())
+        elif target == "drafts":
+            self.app.action_drafts()
+        elif target == "outbox":
+            self.app.action_outbox()
         elif target == "accounts":
             self.app.push_screen(AccountsScreen())
         elif target == "settings":

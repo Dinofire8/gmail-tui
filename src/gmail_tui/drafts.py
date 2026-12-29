@@ -150,7 +150,10 @@ class Hold:
             keep = {"message.json", "lock", *(f["file"] for f in files)}
             for path in self.folder.iterdir():
                 if path.name not in keep:
-                    path.unlink(missing_ok=True)
+                    try:
+                        path.unlink()
+                    except OSError:
+                        pass  # left over, but the message itself is saved
 
     def delete(self) -> None:
         with self._mutex:

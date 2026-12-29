@@ -10,16 +10,16 @@ BLANK = re.compile(r"\{[A-Za-z][\w ]{0,30}\}")
 MENTIONS_FILE = re.compile(
     r"\b(attached|attaching|attachments?|enclosed|enclosing)\b", re.IGNORECASE
 )
-QUOTE_INTRO = re.compile(r"^On .+ wrote:$")
 
 
 def own_text(body: str) -> str:
     """What the user wrote: no quotes, signature or forwarded message."""
     lines, in_signature = [], False
-    for line in body.split("\n"):
+    every = body.split("\n")
+    for line, following in zip(every, [*every[1:], ""]):
         if line == FORWARDED:
             break
-        if line.startswith(">") or QUOTE_INTRO.match(line):
+        if line.startswith(">") or (line.endswith(" wrote:") and following.startswith(">")):
             in_signature = False
             continue
         if line == "-- ":

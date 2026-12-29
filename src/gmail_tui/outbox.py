@@ -80,9 +80,17 @@ def deliver(
             held.save(saved)
         except OSError:
             pass  # stays marked as being sent, which is never retried
-        if saved.state == SENT:
-            held.delete()
+        else:
+            if saved.state == SENT:
+                _remove(held)
         return saved, message
+
+
+def _remove(held: Hold) -> None:
+    try:
+        held.delete()
+    except OSError:
+        pass  # it's marked as sent, so all that's left is a file
 
 
 def _fail_unread(held: Hold, note: str) -> tuple[Saved, None] | None:
@@ -148,7 +156,7 @@ def recover() -> list[Saved]:
                 found.append(saved)
         elif item.state == SENT and (held := hold(item.id)):
             with held:
-                held.delete()
+                _remove(held)
     return found
 
 

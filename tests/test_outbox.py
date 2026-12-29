@@ -320,6 +320,8 @@ def test_problems():
     quote = "\n\nOn Mon, Sam wrote:\n> see attached {file}\n"
     fine = Draft("a@example.com", subject="Re: attachment", body="Thanks!" + quote)
     assert writing.problems(fine) == []
+    undated = Draft("a@example.com", subject="Re: x", body="\n\nsam@example.com wrote:\n> hi")
+    assert "written anything" in writing.problems(undated)[0]
     signed = Draft("a@example.com", subject="x", body="Hi\n\n-- \nAttachments are confidential")
     assert writing.problems(signed) == []
     many = ", ".join(f"p{i}@example.com" for i in range(6))

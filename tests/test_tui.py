@@ -3,14 +3,13 @@ from datetime import datetime
 import pytest
 from textual.widgets import Input, OptionList, Select, Static, Switch, TextArea
 
-from gmail_tui import accounts, auth, config
+from gmail_tui import accounts, auth, config, drafts
 from gmail_tui.accounts import Account
 from gmail_tui.auth import AuthError
 from gmail_tui.client import Folder, MailError
 from gmail_tui.models import Attachment, Email, Summary
 from gmail_tui.tui.app import GmailApp
 from gmail_tui.tui.screens.compose import ComposeScreen
-from gmail_tui.tui.screens.dialogs import Confirm
 from gmail_tui.tui.screens.home import HomeScreen
 from gmail_tui.tui.screens.inbox import MailScreen
 from gmail_tui.tui.screens.login import LoginScreen
@@ -130,8 +129,9 @@ async def test_archive_and_failure_restores(inbox):
     assert [t.latest.uid for t in screen.threads] == [3, 1]
 
 
-async def test_reply_failure_keeps_draft_then_sends(inbox):
+async def test_reply_failure_stays_in_outbox_then_sends(inbox):
     app = inbox.app
+    app.cfg["compose"]["undo_seconds"] = 0
     await inbox.press("enter")
     await settle(inbox)
     await inbox.press("r")
@@ -141,17 +141,18 @@ async def test_reply_failure_keeps_draft_then_sends(inbox):
     app.client.fail = "offline"
     await inbox.press("ctrl+s")
     await settle(inbox)
-    assert isinstance(app.screen, ComposeScreen)
+    assert isinstance(app.screen, MailScreen) and app.client.sent == []
     app.client.fail = None
-    await inbox.press("ctrl+s")
+    await inbox.press("O")
     await settle(inbox)
-    assert isinstance(app.screen, MailScreen)
+    await inbox.press("s")
+    await settle(inbox)
     [message] = app.client.sent
     assert message["To"] == "p3@x.com" and message["In-Reply-To"] == "<1@x>"
     assert message.get_content().startswith("hey")
 
 
-async def test_discard_asks_only_when_edited(inbox):
+async def test_closing_keeps_only_edited_messages(inbox):
     app = inbox.app
     await inbox.press("c")
     await settle(inbox)
@@ -160,12 +161,11 @@ async def test_discard_asks_only_when_edited(inbox):
     assert isinstance(app.screen, MailScreen)
     await inbox.press("c")
     await settle(inbox)
+    assert drafts.drafts() == []
     await inbox.press("x", "escape")
     await settle(inbox)
-    assert not isinstance(app.screen, (MailScreen, ComposeScreen))
-    await inbox.press("escape")
-    await settle(inbox)
-    assert isinstance(app.screen, ComposeScreen)
+    assert isinstance(app.screen, MailScreen)
+    assert [d.draft.to for d in drafts.drafts()] == ["x"]
 
 
 async def test_search_types_letters_and_escape_clears(inbox):
@@ -218,7 +218,7 @@ async def test_remove_account():
     assert accounts.load_accounts() == [] and auth.load_secret("me@gmail.com") is None
 
 
-async def test_quit_asks_before_losing_a_message(inbox):
+async def test_quit_keeps_the_message_being_written(inbox):
     app = inbox.app
     await inbox.press("question_mark")
     await settle(inbox)
@@ -227,10 +227,8 @@ async def test_quit_asks_before_losing_a_message(inbox):
     await settle(inbox)
     await inbox.press("x", "ctrl+q")
     await settle(inbox)
-    assert app.is_running and isinstance(app.screen, Confirm)
-    await inbox.press("escape")
-    await settle(inbox)
-    assert isinstance(app.screen, ComposeScreen)
+    assert not app.is_running
+    assert [d.draft.to for d in drafts.drafts()] == ["x"]
 
 
 async def test_login_help_and_length_hint():

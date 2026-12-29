@@ -1,10 +1,11 @@
 """Which mail accounts are set up. Secrets live in auth.py, never in this file."""
 
-import json
-import os
 from dataclasses import asdict, dataclass
 
-from gmail_tui import accents, config, later, localdata
+from gmail_tui import accents, later, localdata
+from gmail_tui.jsonfile import locked, read_json, write_json
+
+FILE = "accounts.json"
 
 
 @dataclass(frozen=True)
@@ -59,34 +60,31 @@ class Account:
         return PROVIDERS[self.provider_id]
 
 
-def _path():
-    return config.CONFIG_DIR / "accounts.json"
-
-
 def load_accounts() -> list[Account]:
     """All accounts, the active one first."""
-    try:
-        data = json.loads(_path().read_text())
-        accounts = [Account(**item) for item in data]
-    except (OSError, ValueError, TypeError):
-        return []
-    return [a for a in accounts if a.provider_id in PROVIDERS]
+    accounts = []
+    for item in read_json(FILE, list) or []:
+        try:
+            account = Account(**item)
+        except TypeError:
+            continue
+        if account.provider_id in PROVIDERS and all(isinstance(v, str) for v in item.values()):
+            accounts.append(account)
+    return accounts
 
 
 def _write(accounts: list[Account]) -> None:
-    path = _path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps([asdict(a) for a in accounts], indent=2))
-    os.replace(tmp, path)
+    write_json(FILE, [asdict(a) for a in accounts])
 
 
+@locked()
 def save_active(account: Account) -> None:
     """Add or update an account and make it the active one."""
     others = [a for a in load_accounts() if a.email != account.email]
     _write([account, *others])
 
 
+@locked()
 def remove_account(email: str) -> None:
     _write([a for a in load_accounts() if a.email != email])
     for kind in ("scan", "edition", "autopilot", "autopilot-edit", "autopilot-run"):

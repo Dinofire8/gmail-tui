@@ -8,6 +8,7 @@ from datetime import datetime
 from gmail_tui import config
 from gmail_tui.accounts import Account
 from gmail_tui.drafts import write_private
+from gmail_tui.jsonfile import locked
 from gmail_tui.models import split_addresses
 
 
@@ -41,13 +42,22 @@ def load_templates() -> list[Template]:
         return [Template(**item) for item in data]
     except FileNotFoundError:
         return list(STARTERS)
-    except (OSError, ValueError, TypeError) as error:
+    except (OSError, ValueError, TypeError, RecursionError) as error:
         raise ValueError(f"Can't read {_path()}: {error}") from error
 
 
 def save_templates(items: list[Template]) -> None:
     _path().parent.mkdir(parents=True, exist_ok=True)
     write_private(_path(), json.dumps([asdict(t) for t in items], indent=2).encode())
+
+
+def swap_template(old: Template | None, new: Template | None) -> None:
+    """Change, add or remove one. Another copy of the app may have changed the others."""
+    with locked():
+        items = load_templates()
+        index = items.index(old) if old in items else len(items)
+        items[index:index + 1] = [new] if new else []
+        save_templates(items)
 
 
 def fill(text: str, account: Account, to: str, now: datetime | None = None) -> str:

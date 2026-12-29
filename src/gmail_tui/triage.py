@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
-from gmail_tui.jsonfile import read_json, write_json
+from gmail_tui.jsonfile import locked, read_json, write_json
 
 FILE = "sprints.json"
 CLEARING = ("archive", "trash", "snooze")  # decisions that take a card out of the inbox
@@ -30,12 +30,11 @@ class Tally:
 
 def load_days() -> dict[str, int]:
     """How many conversations were decided on each day."""
-    data = read_json(FILE)
-    if not isinstance(data, dict):
-        return {}
+    data = read_json(FILE, dict) or {}
     return {day: n for day, n in data.items() if isinstance(n, int) and n > 0}
 
 
+@locked()
 def record(decided: int, today: date) -> None:
     if decided:
         days = load_days()

@@ -8,6 +8,7 @@ send a message, and the lock of an app that died is free again.
 import hashlib
 import json
 import os
+import re
 import shutil
 import threading
 import time
@@ -15,7 +16,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from gmail_tui import config
+from gmail_tui import config, jsonfile
 from gmail_tui.compose import Draft
 from gmail_tui.models import Attachment
 
@@ -75,18 +76,41 @@ def write_private(path: Path, data: bytes) -> None:
     _sync_folder(path.parent)
 
 
+def parse(text: str | bytes, ident: str) -> tuple[Saved, list[dict]]:
+    """The message and its attachments, as listed in message.json. Raises ValueError."""
+    try:
+        data = json.loads(text)
+        draft = {name: value for name, value in {**data["draft"]}.items() if name in FIELDS}
+        files = [{name: f[name] for name in ("filename", "content_type", "file")} for f in data["attachments"]]
+        row, column = data["cursor"]
+        saved = Saved(
+            data["account"], Draft(**draft), data["state"], data["send_at"], data["message_id"],
+            data["note"], (row, column), data["saved_at"], ident, [f["filename"] for f in files],
+        )
+        texts = [
+            saved.account, saved.state, saved.message_id, saved.note,
+            *(value for name, value in draft.items() if name != "markdown"),
+            *(value for f in files for value in f.values()),
+        ]
+        sound = (
+            all(isinstance(t, str) for t in texts)
+            and isinstance(row, int) and isinstance(column, int)
+            and isinstance(saved.send_at, int | float) and isinstance(saved.saved_at, int | float)
+            # The names are used as paths, so they can only be what save() makes them.
+            and all(re.fullmatch("[0-9a-f]{64}", f["file"]) for f in files)
+        )
+    except (ValueError, TypeError, KeyError, RecursionError) as error:
+        raise ValueError("Not a saved message") from error
+    if not sound:
+        raise ValueError("Not a saved message")
+    return saved, files
+
+
 def _read(folder: Path) -> tuple[Saved, list[dict]] | None:
     try:
-        data = json.loads((folder / "message.json").read_text())
-        files = data.pop("attachments")
-        draft = Draft(**data.pop("draft"))
-        cursor = tuple(data.pop("cursor"))
-        saved = Saved(
-            draft=draft, cursor=cursor, id=folder.name, files=[f["filename"] for f in files], **data
-        )
-    except (OSError, ValueError, TypeError, KeyError):
+        return parse((folder / "message.json").read_bytes(), folder.name)
+    except (OSError, ValueError):
         return None
-    return saved, files
 
 
 class Hold:
@@ -211,7 +235,23 @@ def saved_messages() -> list[Saved]:
 
 
 def _clean(folder: Path) -> None:
-    """Remove what a crash left of a message that was never saved or was being deleted."""
+    """Remove what a crash left of a message that was never saved or was being deleted.
+
+    A damaged message is kept, but no longer looked at.
+    """
+    path = folder / "message.json"
+    if path.exists():
+        if held := _lock(folder.name):
+            with held:
+                try:
+                    parse(path.read_bytes(), folder.name)
+                except ValueError:
+                    jsonfile.set_aside(path)
+                except OSError:
+                    pass
+        return
+    if any(folder.glob("message.json.bak*")):
+        return
     try:
         old = time.time() - folder.stat().st_mtime > 24 * 3600
     except OSError:

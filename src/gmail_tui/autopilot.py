@@ -287,6 +287,7 @@ def load(email: str) -> Book:
             log, list(data.get("left_alone", [])), list(data.get("dismissed", [])),
         )
     except (KeyError, TypeError, ValueError, AttributeError):
+        localdata.reject("autopilot", email)
         return Book()
 
 

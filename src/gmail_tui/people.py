@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from gmail_tui import insights, localdata
 from gmail_tui.compose import _join
 from gmail_tui.insights import DAY, Record
+from gmail_tui.jsonfile import locked
 
 ROBOT = re.compile(
     r"^(no|do.?not|donot|never)[-_.]?reply|^(mailer-daemon|postmaster|bounces?|notifications?"
@@ -90,6 +91,7 @@ def load_notes(email: str) -> dict[str, dict[str, str]]:
     }
 
 
+@locked()
 def save_note(email: str, address: str, nickname: str, note: str) -> None:
     notes = load_notes(email)
     if nickname or note:

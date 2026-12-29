@@ -9,7 +9,7 @@ from textual.color import Color
 from textual.screen import ModalScreen
 from textual.theme import Theme
 
-from gmail_tui import accounts, omarchy, people, search, store
+from gmail_tui import accounts, jsonfile, omarchy, people, search, store
 from gmail_tui.accounts import Account
 from gmail_tui.client import MailClient
 from gmail_tui.config import CUSTOM, DEFAULT_CONFIG, load_config
@@ -103,6 +103,11 @@ class GmailApp(App):
         if stamp and stamp != self.omarchy_stamp and omarchy.load():
             self.apply_colors(omarchy.OMARCHY, {})
 
+    def _tell_damaged(self) -> None:
+        """Say which files couldn't be read. Any part of the app may come across one."""
+        while jsonfile.notices:
+            self.notify(jsonfile.notices.pop(0), severity="warning", timeout=20, markup=False)
+
     def on_mount(self) -> None:
         self.apply_colors(self.cfg["color_scheme"], self.cfg["theme"])
         if self.config_warning:
@@ -119,6 +124,7 @@ class GmailApp(App):
         self.sender.start()
         self.mail_watch.start()
         self.set_interval(2, self._follow_omarchy)
+        self.set_interval(1, self._tell_damaged)
         self.pilot.start()
 
     def make_client(self, account: Account, secret: str | None = None) -> MailClient:

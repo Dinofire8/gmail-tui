@@ -3,7 +3,7 @@ import pytest
 from keyring.backend import KeyringBackend
 from keyring.errors import PasswordDeleteError
 
-from gmail_tui import config, desktop, omarchy
+from gmail_tui import config, desktop, jsonfile, omarchy
 
 
 class MemoryKeyring(KeyringBackend):
@@ -37,6 +37,7 @@ def isolated(tmp_path):
     monkeypatch.setattr(desktop, "available", lambda: False)
     monkeypatch.setattr(desktop, "_run", lambda command: None)
     monkeypatch.setattr(omarchy, "folders", lambda: [tmp_path / "omarchy" / "current"])
+    monkeypatch.setattr(jsonfile, "notices", [])
     opened = []
     previous = keyring.get_keyring()
     keyring.set_keyring(MemoryKeyring())

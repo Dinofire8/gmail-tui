@@ -4,8 +4,6 @@ The address lets anyone read the calendar, so it's treated like a password: it
 lives in the keyring and never appears in files, messages or errors.
 """
 
-import json
-import os
 import ssl
 import time
 import urllib.request
@@ -18,7 +16,9 @@ from urllib.parse import urlsplit
 from icalendar import Calendar
 
 from gmail_tui import auth, config
+from gmail_tui.jsonfile import locked, read_json, write_json, write_private
 
+LIST = "calendars.json"
 MAX_BYTES = 10 * 1024 * 1024
 TIMEOUT = 20  # for each step
 DEADLINE = 60  # for the whole download
@@ -38,10 +38,6 @@ def _folder() -> Path:
     return config.CONFIG_DIR / "calendars"
 
 
-def _list() -> Path:
-    return config.CONFIG_DIR / "calendars.json"
-
-
 def cache_path(feed: Feed) -> Path:
     return _folder() / f"{feed.id}.ics"
 
@@ -50,32 +46,16 @@ def _secret_name(feed: Feed) -> str:
     return f"calendar:{feed.id}"
 
 
-def write_private(path: Path, data: bytes) -> None:
-    """Replace a file in one step, readable only by the user."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, path.resolve())  # follow a symlink into dotfiles
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
-
-
 def load_feeds() -> list[Feed]:
-    try:
-        feeds = [Feed(str(item["id"]), str(item["name"])) for item in json.loads(_list().read_text())]
-    except (OSError, ValueError, TypeError, KeyError):
-        return []
+    feeds = [
+        Feed(str(item["id"]), str(item["name"])) for item in read_json(LIST, list) or []
+        if isinstance(item, dict) and {"id", "name"} <= item.keys()
+    ]
     return [feed for feed in feeds if feed.id.isalnum()]  # it's used as a file name
 
 
 def _save_feeds(feeds: list[Feed]) -> None:
-    write_private(_list(), json.dumps([asdict(f) for f in feeds], indent=2).encode())
+    write_json(LIST, [asdict(f) for f in feeds])
 
 
 def check_address(address: str) -> str:
@@ -159,7 +139,8 @@ def subscribe(name: str, address: str) -> tuple[Feed, bool]:
     feed = Feed(uuid.uuid4().hex, name.strip() or "Calendar")
     in_keyring = auth.save_secret(_secret_name(feed), address)
     write_private(cache_path(feed), data)
-    _save_feeds([*load_feeds(), feed])
+    with locked():
+        _save_feeds([*load_feeds(), feed])
     return feed, in_keyring
 
 
@@ -175,5 +156,6 @@ def refresh(feed: Feed) -> None:
 
 def unsubscribe(feed: Feed) -> None:
     auth.delete_secret(_secret_name(feed))
-    _save_feeds([f for f in load_feeds() if f.id != feed.id])
+    with locked():
+        _save_feeds([f for f in load_feeds() if f.id != feed.id])
     cache_path(feed).unlink(missing_ok=True)

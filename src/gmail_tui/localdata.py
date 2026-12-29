@@ -1,12 +1,10 @@
 """Small private JSON files, one of each kind per account."""
 
 import hashlib
-import json
-import os
-import tempfile
 from pathlib import Path
 
 from gmail_tui import config
+from gmail_tui.jsonfile import read_json, set_aside, write_json
 
 
 def path_for(kind: str, email: str) -> Path:
@@ -14,27 +12,26 @@ def path_for(kind: str, email: str) -> Path:
     return config.CONFIG_DIR / "insights" / f"{kind}-{account}.json"
 
 
+def _name(kind: str, email: str) -> str:
+    return str(path_for(kind, email).relative_to(config.CONFIG_DIR))
+
+
 def load(kind: str, email: str) -> dict:
     """The saved data, or an empty dict if there is none or it's unreadable."""
-    try:
-        data = json.loads(path_for(kind, email).read_text())
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
+    return read_json(_name(kind, email), dict) or {}
 
 
 def save(kind: str, email: str, data: dict) -> None:
-    path = path_for(kind, email)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.parent.chmod(0o700)
-    handle, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")  # created as 0600
-    try:
-        with open(handle, "w") as f:
-            json.dump(data, f, ensure_ascii=True, separators=(",", ":"))
-        os.replace(tmp, path)
-    except BaseException:
-        os.unlink(tmp)
-        raise
+    folder = path_for(kind, email).parent
+    folder.mkdir(parents=True, exist_ok=True)
+    folder.chmod(0o700)
+    write_json(_name(kind, email), data, compact=True)
+
+
+def reject(kind: str, email: str) -> None:
+    """Keep data that makes no sense out of the way, so that it isn't overwritten."""
+    if path_for(kind, email).exists():
+        set_aside(path_for(kind, email))
 
 
 def delete(kind: str, email: str) -> None:

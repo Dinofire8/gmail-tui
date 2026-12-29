@@ -6,7 +6,7 @@ from textual.content import Content
 from textual.screen import ModalScreen, Screen
 from textual.widgets import Footer, Header, Input, Label, OptionList, Static, TextArea
 
-from gmail_tui.templates import Template, load_templates, save_templates
+from gmail_tui.templates import Template, load_templates, swap_template
 from gmail_tui.tui.screens.dialogs import Confirm
 from gmail_tui.writing import BLANK
 
@@ -128,41 +128,37 @@ class SnippetsScreen(Screen):
     def _picked(self) -> None:
         self.action_edit()
 
-    def _write(self) -> None:
+    def _replace(self, old: Template | None, new: Template | None) -> None:
         try:
-            save_templates(self.items)
-        except OSError as error:
+            swap_template(old, new)
+        except (OSError, ValueError) as error:
             self.notify(f"Couldn't save: {error}", severity="error", markup=False)
+        self._reload()
 
     @work(exclusive=True)
     async def action_add(self) -> None:
         if self.items is None:  # don't replace a file that can't be read
             return
         if item := await self.app.push_screen_wait(EditSnippet(Template("", ""))):
-            self.items.append(item)
-            self._write()
-            self._reload()
+            self._replace(None, item)
 
     @work(exclusive=True)
     async def action_edit(self) -> None:
         index = self.query_one(OptionList).highlighted
         if index is None or not self.items:
             return
-        if item := await self.app.push_screen_wait(EditSnippet(self.items[index])):
-            self.items[index] = item
-            self._write()
-            self._reload()
+        old = self.items[index]
+        if item := await self.app.push_screen_wait(EditSnippet(old)):
+            self._replace(old, item)
 
     @work(exclusive=True)
     async def action_delete(self) -> None:
         index = self.query_one(OptionList).highlighted
         if index is None or not self.items:
             return
-        name = self.items[index].name
-        if await self.app.push_screen_wait(Confirm(f"Delete the snippet “{name}”?", "Delete")):
-            del self.items[index]
-            self._write()
-            self._reload()
+        old = self.items[index]
+        if await self.app.push_screen_wait(Confirm(f"Delete the snippet “{old.name}”?", "Delete")):
+            self._replace(old, None)
 
 
 class EditSnippet(Screen[Template | None]):

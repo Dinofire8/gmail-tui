@@ -1,15 +1,15 @@
 [project]
 name = "gmail-tui"
 version = "0.1.0"
-description = "Add your description here"
+description = "A terminal mail client for Gmail and Yahoo"
 readme = "README.md"
 authors = [
     { name = "owen", email = "dinofire@tuta.io" }
 ]
 requires-python = ">=3.14"
 dependencies = [
-    "google-api-python-client>=2.197.0",
     "google-auth-oauthlib>=1.4.0",
+    "keyring>=25.7.0",
     "textual>=8.2.7",
 ]
 
@@ -23,4 +23,9 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "pytest>=9.1.0",
+    "pytest-asyncio>=1.5.0",
 ]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]

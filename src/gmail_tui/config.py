@@ -1,7 +1,12 @@
-from pathlib import Path
+import copy
 import json
+from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
 
-VERSION = "0.1.0"
+try:
+    VERSION = version("gmail-tui")
+except PackageNotFoundError:
+    VERSION = "dev"
 
 DEFAULT_CONFIG = {
     "theme": {
@@ -15,28 +20,56 @@ DEFAULT_CONFIG = {
         "highlight": "#a855f7",
     },
     "inbox": {
-        "max_results": 20,
-        "preview_length": 60,
-    }
+        "max_results": 50,
+        "refresh_seconds": 120,
+    },
+    "downloads": "~/Downloads",
 }
 
-CONFIG_PATH = Path.home() / ".config" / "gmail-tui" / "config.json"
+CONFIG_DIR = Path.home() / ".config" / "gmail-tui"
+CONFIG_PATH = CONFIG_DIR / "config.json"
 
 
-def load_config() -> dict:
-    if CONFIG_PATH.exists():
-        with open(CONFIG_PATH) as f:
-            user = json.load(f)
-        # merge with defaults so missing keys still work
-        merged = DEFAULT_CONFIG.copy()
-        for key in user:
-            merged[key].update(user[key])
-        return merged
-    return DEFAULT_CONFIG.copy()
+def load_config() -> tuple[dict, str | None]:
+    """Return the config merged over the defaults, and a warning if the file is bad."""
+    merged = copy.deepcopy(DEFAULT_CONFIG)
+    try:
+        user = json.loads(CONFIG_PATH.read_text())
+    except FileNotFoundError:
+        return merged, None
+    except (OSError, ValueError) as error:
+        return merged, f"Ignoring {CONFIG_PATH}: {error}"
+    if not isinstance(user, dict):
+        return merged, f"Ignoring {CONFIG_PATH}: expected a JSON object"
+
+    ignored = []
+    for key, value in user.items():
+        default = merged.get(key)
+        if isinstance(default, dict) and isinstance(value, dict):
+            for name, item in value.items():
+                if name not in default:
+                    continue
+                if type(item) is type(default[name]) and not (
+                    isinstance(item, int) and item < 0
+                ):
+                    default[name] = item
+                else:
+                    ignored.append(f"{key}.{name}")
+        elif isinstance(default, str) and isinstance(value, str):
+            merged[key] = value
+        elif default is not None:
+            ignored.append(key)
+    merged["inbox"]["max_results"] = max(1, merged["inbox"]["max_results"])
+    warning = f"Ignoring invalid config values: {', '.join(ignored)}" if ignored else None
+    return merged, warning
 
 
-def create_default_config():
-    CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with open(CONFIG_PATH, "w") as f:
-        json.dump(DEFAULT_CONFIG, f, indent=2)
-    print(f"Config created at {CONFIG_PATH}")
+def create_default_config() -> bool:
+    """Write the default config. Returns False if one already exists."""
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        with open(CONFIG_PATH, "x") as f:
+            json.dump(DEFAULT_CONFIG, f, indent=2)
+    except FileExistsError:
+        return False
+    return True

@@ -1,7 +1,9 @@
 from textual.app import ComposeResult
-from textual.screen import Screen
-from textual.widgets import Static, Footer
 from textual.containers import Vertical
+from textual.screen import Screen
+from textual.widgets import Footer, OptionList, Static
+from textual.widgets.option_list import Option
+
 from gmail_tui.config import VERSION
 
 ASCII = """
@@ -13,29 +15,54 @@ ASCII = """
   ╚═════╝ ╚═╝     ╚═╝╚═╝  ╚═╝╚═╝╚══════╝    ╚═╝    ╚═════╝ ╚═╝
 """
 
-MENU = """
-  [1] Inbox
-  [2] Sent
-  [3] Contacts
-  [4] Settings
-
-  [q] Quit
-"""
-
 
 class HomeScreen(Screen):
     BINDINGS = [
-        ("1", "goto_inbox", "Inbox"),
+        ("1", "open('inbox')", "Inbox"),
+        ("2", "open('sent')", "Sent"),
+        ("3", "open('compose')", "Compose"),
+        ("4", "open('accounts')", "Accounts"),
         ("q", "app.quit", "Quit"),
     ]
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="home-container"):
-            yield Static(ASCII, id="ascii-art")
-            yield Static(f"  v{VERSION}", id="version")
-            yield Static(MENU, id="menu")
+        with Vertical(id="home-box"):
+            yield Static(ASCII, id="ascii-art", markup=False)
+            yield Static(id="home-account", markup=False)
+            yield OptionList(
+                Option("1  Inbox", id="inbox"),
+                Option("2  Sent", id="sent"),
+                Option("3  Compose", id="compose"),
+                Option("4  Accounts", id="accounts"),
+                Option("q  Quit", id="quit"),
+                id="menu",
+            )
         yield Footer()
 
-    def action_goto_inbox(self) -> None:
-        from gmail_tui.tui.screens.inbox import InboxScreen
-        self.app.push_screen(InboxScreen())
+    def on_mount(self) -> None:
+        self.query_one("#menu").focus()
+
+    def on_screen_resume(self) -> None:
+        account = self.app.account
+        who = f"{account.email} ({account.provider.name})" if account else "Not signed in"
+        self.query_one("#home-account", Static).update(f"v{VERSION} · {who}")
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        self.action_open(event.option.id)
+
+    def action_open(self, target: str) -> None:
+        from gmail_tui.tui.screens.accounts import AccountsScreen
+        from gmail_tui.tui.screens.compose import ComposeScreen
+        from gmail_tui.tui.screens.inbox import MailScreen
+        from gmail_tui.tui.screens.login import LoginScreen
+
+        if target == "quit":
+            self.run_worker(self.app.action_quit())
+        elif target == "accounts":
+            self.app.push_screen(AccountsScreen())
+        elif self.app.account is None:
+            self.app.push_screen(LoginScreen())
+        elif target == "compose":
+            self.app.push_screen(ComposeScreen())
+        else:
+            self.app.push_screen(MailScreen(target))

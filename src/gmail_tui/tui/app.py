@@ -1,87 +1,82 @@
+import asyncio
+from pathlib import Path
+
+from textual import work
 from textual.app import App
+from textual.binding import Binding
+from textual.theme import Theme
+
+from gmail_tui import accounts
+from gmail_tui.accounts import Account
+from gmail_tui.client import MailClient
 from gmail_tui.config import load_config
+from gmail_tui.tui.screens.compose import ComposeScreen
+from gmail_tui.tui.screens.dialogs import Confirm
 from gmail_tui.tui.screens.home import HomeScreen
+from gmail_tui.tui.screens.login import LoginScreen
 
 
 class GmailApp(App):
-    TITLE = "Gmail"
-    def __init__(self):
-        super().__init__()
-        self.cfg = load_config()
-        self.dark = False
+    TITLE = "Gmail TUI"
+    CSS_PATH = Path(__file__).parent / "app.tcss"
+    HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (100, "-wide")]
+    BINDINGS = [Binding("ctrl+q", "quit", "Quit", show=False)]
 
-    def get_css(self) -> str:
-        t = self.cfg["theme"]
-        return f"""
-        Screen {{
-            background: {t['background']};
-            layers: base;
-        }}
-        HomeScreen {{
-            background: {t['background']};
-            align: center middle;
-        }}
-        Vertical {{
-            background: transparent;
-        }}
-        Horizontal {{
-            background: transparent;
-        }}
-        ListView {{
-            background: transparent;
-        }}
-        #home-container {{
-            align: center middle;
-            width: 100%;
-            height: 100%;
-        }}
-        #inbox-panel {{
-            width: 35%;
-            border: solid {t['border']};
-        }}
-        #email-panel {{
-            width: 65%;
-            border: solid {t['border']};
-        }}
-        #inbox-label {{
-            background: {t['secondary']};
-            color: {t['text']};
-            padding: 0 1;
-        }}
-        #email-content {{
-            padding: 1 2;
-            color: {t['text']};
-        }}
-        ListItem {{
-            color: {t['text_muted']};
-        }}
-        ListItem:hover {{
-            background: {t['secondary']};
-            color: {t['text']};
-        }}
-        ListItem.--highlight {{
-            background: {t['primary']};
-            color: {t['text']};
-        }}
-        #ascii-art {{
-            color: {t['primary']};
-            padding: 2 4;
-        }}
-        #version {{
-            color: {t['text_muted']};
-            padding: 0 4;
-        }}
-        #menu {{
-            color: {t['text']};
-            padding: 1 4;
-        }}
-        """
+    def __init__(self) -> None:
+        super().__init__()
+        self.cfg, self.config_warning = load_config()
+        self.account: Account | None = None
+        self.client: MailClient | None = None
+        self.known_addresses: dict[str, None] = {}
+        self.pending = 0  # changes still on their way to the server
+        colors = self.cfg["theme"]
+        self.register_theme(Theme(
+            name="gmail-tui",
+            primary=colors["primary"],
+            secondary=colors["secondary"],
+            accent=colors["highlight"],
+            background=colors["background"],
+            surface=colors["surface"],
+            panel=colors["surface"],
+            foreground=colors["text"],
+            variables={"text-muted": colors["text_muted"], "border": colors["border"]},
+        ))
 
     def on_mount(self) -> None:
-        self.app.stylesheet.add_source(self.get_css())
+        self.theme = "gmail-tui"
+        if self.config_warning:
+            self.notify(self.config_warning, severity="warning", timeout=10, markup=False)
+        saved = accounts.load_accounts()
+        if saved:
+            self.use_account(saved[0])
         self.push_screen(HomeScreen())
+        if not saved:
+            self.push_screen(LoginScreen())
 
+    def make_client(self, account: Account, secret: str | None = None) -> MailClient:
+        return MailClient(account, secret)
 
-if __name__ == "__main__":
-    app = GmailApp()
-    app.run()
+    def use_account(self, account: Account | None, client: MailClient | None = None) -> None:
+        self.account = account
+        self.client = client or (self.make_client(account) if account else None)
+        self.known_addresses = {}
+
+    async def action_quit(self) -> None:
+        self._quit()
+
+    @work(exclusive=True, group="quit")
+    async def _quit(self) -> None:
+        if isinstance(self.screen, Confirm):
+            return
+        unsent = any(isinstance(s, ComposeScreen) and s.edited for s in self.screen_stack)
+        if unsent and not self.pending and not await self.push_screen_wait(
+            Confirm("Quit and discard your unsent message?", "Quit")
+        ):
+            return
+        if self.pending:
+            self.notify("Finishing up…")
+            for _ in range(100):
+                if not self.pending:
+                    break
+                await asyncio.sleep(0.1)
+        self.exit()

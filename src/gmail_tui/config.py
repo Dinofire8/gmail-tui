@@ -30,6 +30,11 @@ DEFAULT_CONFIG = {
         "refresh_seconds": 120,
         "mark_read_on_open": True,
     },
+    "calendar": {
+        "week_starts_monday": True,
+        "reminders": True,
+        "remind_minutes": 10,
+    },
     "downloads": "~/Downloads",
 }
 

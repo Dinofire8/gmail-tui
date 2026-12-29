@@ -26,6 +26,7 @@ REFRESH = [
     ("Every 30 seconds", 30), ("Every minute", 60), ("Every 2 minutes", 120),
     ("Every 5 minutes", 300), ("Every 15 minutes", 900), ("Off", 0),
 ]
+REMIND = [("When it starts", 0), ("5 minutes", 5), ("10 minutes", 10), ("30 minutes", 30), ("1 hour", 60)]
 PAGE = [(str(n), n) for n in (20, 50, 100, 200)]
 
 
@@ -82,6 +83,19 @@ class SettingsScreen(Screen):
             with Horizontal(classes="field"):
                 yield Label("Save attachments in")
                 yield Input(cfg["downloads"], id="downloads")
+            yield Static("Calendar", classes="section")
+            with Horizontal(classes="field"):
+                yield Label("Week starts on Monday")
+                yield Switch(cfg["calendar"]["week_starts_monday"], id="week_starts_monday")
+            with Horizontal(classes="field"):
+                yield Label("Show reminders")
+                yield Switch(cfg["calendar"]["reminders"], id="reminders")
+            with Horizontal(classes="field"):
+                yield Label("Remind me before")
+                yield Select(
+                    including(REMIND, cfg["calendar"]["remind_minutes"], " minutes"),
+                    value=cfg["calendar"]["remind_minutes"], allow_blank=False, id="remind_minutes",
+                )
             if account:
                 yield Static(f"Account: {account.email}", classes="section", markup=False)
                 with Horizontal(classes="field"):
@@ -106,6 +120,9 @@ class SettingsScreen(Screen):
         for key in ("max_results", "refresh_seconds"):
             cfg["inbox"][key] = self.query_one(f"#{key}", Select).value
         cfg["inbox"]["mark_read_on_open"] = self.query_one("#mark_read_on_open", Switch).value
+        for key in ("week_starts_monday", "reminders"):
+            cfg["calendar"][key] = self.query_one(f"#{key}", Switch).value
+        cfg["calendar"]["remind_minutes"] = self.query_one("#remind_minutes", Select).value
         cfg["downloads"] = self.query_one("#downloads", Input).value.strip()
         if not self.app.account:
             return cfg, "", ""

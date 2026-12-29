@@ -1,5 +1,6 @@
 """The user's calendar: their own events in calendar.ics, plus subscriptions."""
 
+import re
 import threading
 from dataclasses import replace
 from datetime import date
@@ -159,7 +160,9 @@ class Book:
         write(event, main)
         if before.start == event.start and before.rrule == event.rrule:
             return
-        if before.rrule != event.rrule or all_day(before.start) != all_day(event.start):
+        # A weekly event that moves to another weekday is still the same series.
+        rules = [re.sub(r";?BYDAY=\w\w(?=;|$)", "", r) for r in (before.rrule, event.rrule)]
+        if rules[0] != rules[1] or all_day(before.start) != all_day(event.start):
             # The old exceptions don't match anything any more.
             self._drop(calendar, changed)
             main.pop("EXDATE", None)

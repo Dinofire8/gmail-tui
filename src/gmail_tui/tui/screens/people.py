@@ -10,6 +10,7 @@ from textual.widgets import Button, Footer, Input, Label, OptionList, Static, Te
 from textual.widgets.option_list import Option
 
 from gmail_tui import insights, people
+from gmail_tui.accounts import Account
 from gmail_tui.compose import Draft
 from gmail_tui.insights import Record, ago, duration
 from gmail_tui.people import Person
@@ -89,13 +90,13 @@ class EditPerson(ModalScreen[tuple[str, str] | None]):
         self.dismiss((self.query_one(Input).value.strip(), self.query_one(TextArea).text.strip()))
 
 
-async def edit_person(app, person: Person) -> bool:
-    """Ask for a nickname and note and save them."""
+async def edit_person(app, person: Person, email: str = "") -> bool:
+    """Ask for a nickname and note and save them, for the active account unless given another."""
     result = await app.push_screen_wait(EditPerson(person))
     if result is None:
         return False
     try:
-        await in_thread(people.save_note, app.account.email, person.address, *result)
+        await in_thread(people.save_note, email or app.account.email, person.address, *result)
     except OSError as error:
         app.notify(f"Not saved: {error}", severity="error", markup=False)
         return False
@@ -113,8 +114,9 @@ class PersonCard(ModalScreen[None]):
     ]
     DEFAULT_CSS = "PersonCard .dialog { max-height: 90%; } PersonCard Static { height: auto; }"
 
-    def __init__(self, address: str, name: str, seen: list[Record]) -> None:
+    def __init__(self, address: str, name: str, seen: list[Record], account: Account | None = None) -> None:
         super().__init__()
+        self.account = account or self.app.account
         self.person = Person(address.lower(), name)
         self.seen = seen  # used if the mail history hasn't been read yet
         self.owed: Record | None = None
@@ -127,7 +129,7 @@ class PersonCard(ModalScreen[None]):
 
     @work
     async def on_mount(self) -> None:
-        email = self.app.account.email
+        email = self.account.email
         scan = await in_thread(insights.load, email)
         records = scan.records if scan else self.seen
         everyone = people.collect(records, await in_thread(people.load_notes, email))
@@ -147,11 +149,11 @@ class PersonCard(ModalScreen[None]):
 
     def action_write(self) -> None:
         self.dismiss()
-        self.app.push_screen(ComposeScreen(Draft(to=self.person.mailto)))
+        self.app.push_screen(ComposeScreen(Draft(to=self.person.mailto), account=self.account))
 
     @work
     async def action_edit(self) -> None:
-        if await edit_person(self.app, self.person):
+        if await edit_person(self.app, self.person, self.account.email):
             self._show_card()
 
 

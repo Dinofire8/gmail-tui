@@ -44,7 +44,7 @@ class OfflineBar(Static):
         self.set_interval(self.TICK, self._look)
 
     def _look(self) -> None:
-        client = self.app.client
+        client = getattr(self.screen, "client", None) or self.app.client
         if not self.screen.is_current:
             return
         offline = is_offline(client)

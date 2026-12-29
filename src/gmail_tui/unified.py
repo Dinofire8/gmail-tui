@@ -103,14 +103,22 @@ class AllInboxes:
     def slot(uid: int) -> int:
         return uid // SPAN - 1
 
+    @staticmethod
+    def uid(slot: int, own: int) -> int:
+        return (slot + 1) * SPAN + own
+
+    @staticmethod
+    def own_uid(message: Summary) -> int:
+        return message.uid % SPAN
+
     def _wrap(self, slot: int, message: Summary) -> Summary:
         return replace(
-            message, uid=(slot + 1) * SPAN + message.uid, thread_key=f"{slot}/{message.thread_key}"
+            message, uid=self.uid(slot, message.uid), thread_key=f"{slot}/{message.thread_key}"
         )
 
     def _unwrap(self, message: Summary) -> Summary:
         return replace(
-            message, uid=message.uid % SPAN, thread_key=message.thread_key.partition("/")[2]
+            message, uid=self.own_uid(message), thread_key=message.thread_key.partition("/")[2]
         )
 
     def member_of(self, message: Summary):
@@ -168,6 +176,13 @@ class AllInboxes:
                 raise MailError("This account has no inbox folder")
             self.names[slot] = folder.name
         return self.names[slot]
+
+    def known_name(self, slot: int) -> str:
+        """What a server calls its inbox, as far as that's known without asking it."""
+        if slot in self.names:
+            return self.names[slot]
+        store = getattr(self.members[slot], "store", None)
+        return self._name(slot) if store and store.folders() else "INBOX"
 
     # --- lists ---
 

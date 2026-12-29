@@ -12,7 +12,7 @@ from textual.screen import Screen
 from textual.widgets import Footer, Header, OptionList, Static
 from textual.widgets.option_list import Option
 
-from gmail_tui import compose
+from gmail_tui import compose, unified
 from gmail_tui.later import (
     BACK, DUE, OWED, REPLIED, SNOOZE, WAITING, Item, look_up, settle,
 )
@@ -20,6 +20,7 @@ from gmail_tui.models import Email
 from gmail_tui.tui.screens.compose import ComposeScreen
 from gmail_tui.tui.screens.inbox import render_thread
 from gmail_tui.tui.screens.when import WhenScreen
+from gmail_tui.tui.switching import badges_for, chip
 from gmail_tui.tui.tasks import in_thread
 from gmail_tui.when import away, exact, presets
 
@@ -103,11 +104,13 @@ class ConversationScreen(Screen):
     def action_reply(self, everyone: bool = False) -> None:
         if self.emails:
             draft = compose.reply(self.emails[0], self.client.account.email, everyone)
-            self.app.push_screen(ComposeScreen(draft))
+            self.app.push_screen(ComposeScreen(draft, account=self.client.account))
 
     def action_forward(self) -> None:
         if self.emails:
-            self.app.push_screen(ComposeScreen(compose.forward(self.emails[0])))
+            self.app.push_screen(
+                ComposeScreen(compose.forward(self.emails[0]), account=self.client.account)
+            )
 
 
 class LaterScreen(Screen[None]):
@@ -125,6 +128,7 @@ class LaterScreen(Screen[None]):
     def __init__(self, client) -> None:
         super().__init__()
         self.client = client
+        self.badges = badges_for([c.account for c in unified.members(client)])
         self.rows: list[Item | None] = []
 
     def compose(self) -> ComposeResult:
@@ -138,15 +142,34 @@ class LaterScreen(Screen[None]):
         self.query_one("#later-list").focus()
         self.set_interval(30, self._fill)
 
+    def _items(self, kind: str) -> list[Item]:
+        """From every account behind the client, the soonest first."""
+        found = [
+            i for c in unified.members(self.client) for i in self.app.later.all(c.account.email, kind)
+        ]
+        return sorted(found, key=lambda i: (i.until, i.since))
+
+    def _row(self, item: Item) -> Table:
+        if len(unified.members(self.client)) == 1:
+            return item_row(item)
+        row = Table.grid(expand=True, padding=(0, 1, 0, 0))
+        row.add_column(width=3)
+        row.add_column(ratio=1)
+        row.add_row(chip(self.badges[item.account]), item_row(item))
+        return row
+
+    def _client_of(self, item: Item):
+        return unified.member(self.client, item.account)
+
     def _fill(self) -> None:
         options = self.query_one("#later-list", OptionList)
         index = options.highlighted or 0
         self.rows, shown = [], []
         for kind, heading, empty in self.SECTIONS:
-            items = self.app.later.all(self.client.account.email, kind)
+            items = self._items(kind)
             self.rows += [None, *items] if items else [None, None]
             shown.append(Option(Text(f"{heading} · {len(items)}", "bold underline"), disabled=True))
-            shown += [Option(item_row(i)) for i in items] or [Option(Text(empty, "dim"), disabled=True)]
+            shown += [Option(self._row(i)) for i in items] or [Option(Text(empty, "dim"), disabled=True)]
         options.clear_options()
         options.add_options(shown)
         places = [i for i, item in enumerate(self.rows) if item]
@@ -164,7 +187,7 @@ class LaterScreen(Screen[None]):
     @on(OptionList.OptionSelected)
     def _open_item(self) -> None:
         if item := self._current():
-            self.app.push_screen(ConversationScreen(self.client, item))
+            self.app.push_screen(ConversationScreen(self._client_of(item), item))
             if item.state == REPLIED:  # you've seen the answer
                 self.app.later.drop(item)
                 self._fill()
@@ -215,19 +238,22 @@ class WaitingScreen(LaterScreen):
     @work(exclusive=True, group="check")
     async def _check(self) -> None:
         """Look for replies that came, or that you sent from somewhere else."""
-        later, email = self.app.later, self.client.account.email
-        items = [i for i in later.all(email, WAITING) if i.state != REPLIED] + later.all(email, OWED)
+        later = self.app.later
+        items = [i for i in self._items(WAITING) if i.state != REPLIED] + self._items(OWED)
+        failed = {}  # by account
         for number, item in enumerate(items, 1):
             self.sub_title = f"checking {number} of {len(items)}"
+            if item.account in failed:
+                continue
             try:
-                found = await in_thread(look_up, self.client, item)
+                found = await in_thread(look_up, self._client_of(item), item)
             except Exception as error:
-                self.sub_title = "couldn't check for replies"
+                failed[item.account] = error
                 self.notify(str(error), severity="error", markup=False)
-                return
+                continue
             if item in later.items and settle(later, item, [m for _, ms in found for m in ms]):
                 self._fill()
-        self.sub_title = ""
+        self.sub_title = "couldn't check for replies" if failed else ""
 
     @work(exclusive=True)
     async def action_nudge(self) -> None:
@@ -235,11 +261,12 @@ class WaitingScreen(LaterScreen):
         if item is None:
             return
         try:
-            emails, _ = await fetch(self.client, item)
+            emails, _ = await fetch(self._client_of(item), item)
         except Exception as error:
             self.notify(str(error), severity="error", markup=False)
             return
-        draft = compose.reply(emails[0], self.client.account.email)
+        account = self._client_of(item).account
+        draft = compose.reply(emails[0], account.email)
         if item.kind == WAITING and item.state != REPLIED:
             draft.body = f"\nHi,\n\nJust checking in on this. Is there any news?\n{draft.body}"
-        self.app.push_screen(ComposeScreen(draft))
+        self.app.push_screen(ComposeScreen(draft, account=account))

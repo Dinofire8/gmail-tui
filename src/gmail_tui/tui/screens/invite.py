@@ -270,4 +270,4 @@ class CalendarActions:
         if email is None:
             self.notify("No invitation in the open message")
             return
-        self.app.push_screen(InviteCard(invites.find([email]), email.sender, self.client))
+        self.app.push_screen(InviteCard(invites.find([email]), email.sender, self._open_source().client))

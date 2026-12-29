@@ -144,6 +144,15 @@ class CachedClient:
             raise
         return self._with_changes(folder, found), more
 
+    def unread_count(self, folder: str) -> int:
+        try:
+            return self._for_user(lambda: self._call(self.inner.unread_count, folder))
+        except Exception:
+            saved = self.store.read_list(folder, 1000, 0) if self.offline else None
+            if saved is None:
+                raise
+            return sum(m.unread for m in saved[0])
+
     def _with_changes(self, folder: str, found: list[Summary]) -> list[Summary]:
         """Apply changes that are still on their way to the server."""
         for where, uids, key, flag, on in list(self._changes):

@@ -6,6 +6,7 @@ from textual.widgets.option_list import Option
 
 from gmail_tui.config import VERSION
 from gmail_tui.tui.calendar_watch import NextUp
+from gmail_tui.tui.switching import SwitchActions, open_all
 
 ASCII = """
   ██████╗ ███╗   ███╗ █████╗ ██╗██╗      ████████╗██╗   ██╗██╗
@@ -17,7 +18,7 @@ ASCII = """
 """
 
 
-class HomeScreen(Screen):
+class HomeScreen(SwitchActions, Screen):
     BINDINGS = [
         ("1", "open('inbox')", "Inbox"),
         ("2", "open('sent')", "Sent"),
@@ -29,6 +30,8 @@ class HomeScreen(Screen):
         ("6", "open('insights')", "Insights"),
         ("ctrl+f", "open('search')", "Search saved mail"),
         ("i", "open('calendar')", "Calendar"),
+        ("0", "open('all')", "All inboxes"),
+        ("grave_accent", "switch", "Switch account"),
         ("q", "app.quit", "Quit"),
     ]
 
@@ -59,7 +62,23 @@ class HomeScreen(Screen):
         account = self.app.account
         who = f"{account.email} ({account.provider.name})" if account else "Not signed in"
         self.app.calendar_watch.tick()
+        if self.app.several:
+            who += " · ` switches"
         self.query_one("#home-account", Static).update(f"v{VERSION} · {who}")
+        self._offer_all(self.app.several)
+        self.refresh_bindings()
+
+    def _offer_all(self, offer: bool) -> None:
+        """Have All inboxes in the menu if there's more than one."""
+        menu = self.query_one("#menu", OptionList)
+        ids = [option.id for option in menu.options]
+        if offer and "all" not in ids:
+            options, index = list(menu.options), menu.highlighted or 0
+            menu.clear_options()
+            menu.add_options([Option("0  All inboxes", id="all"), *options])
+            menu.highlighted = index + 1
+        elif not offer and "all" in ids:
+            menu.remove_option("all")
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         self.action_open(event.option.id)
@@ -88,6 +107,8 @@ class HomeScreen(Screen):
             self.app.push_screen(SettingsScreen())
         elif self.app.account is None:
             self.app.push_screen(LoginScreen())
+        elif target == "all":
+            open_all(self.app)
         elif target == "insights":
             self.app.push_screen(InsightsScreen())
         elif target == "search":

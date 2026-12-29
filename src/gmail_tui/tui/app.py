@@ -18,6 +18,7 @@ from gmail_tui.tui.screens.choice import Choice
 from gmail_tui.tui.calendar_watch import CalendarWatch
 from gmail_tui.later import Later
 from gmail_tui.tui.changes import ChangeQueue
+from gmail_tui.tui.mail_watch import MailWatch
 from gmail_tui.tui.screens.compose import ComposeScreen
 from gmail_tui.tui.screens.dialogs import Confirm
 from gmail_tui.tui.screens.home import HomeScreen
@@ -58,11 +59,13 @@ class GmailApp(App):
         self.client: MailClient | None = None
         self.clients: dict[str, MailClient] = {}  # one for each account that's been used
         self.clients_lock = threading.Lock()
+        self.several = False  # more than one account
         self.known_addresses: dict[str, None] = {}
         self.pending = 0  # changes still on their way to the server
         self.sender = Sender(self)
         self.calendar_watch = CalendarWatch(self)
         self.changes = ChangeQueue(self)
+        self.mail_watch = MailWatch(self)
         self.later = Later(lambda text: self.notify(text, severity="warning", markup=False))
         self.register_theme(make_theme("purple", DEFAULT_CONFIG["theme"]))
 
@@ -85,6 +88,7 @@ class GmailApp(App):
             self.use_account(saved[0])
         self.push_screen(HomeScreen())
         self.calendar_watch.start()
+        self.mail_watch.start()
         if not saved:
             self.push_screen(LoginScreen())
         self.sender.start()
@@ -108,6 +112,7 @@ class GmailApp(App):
         """Forget an account that was removed."""
         with self.clients_lock:
             client = self.clients.pop(email, None)
+        self.several = len(accounts.load_accounts()) > 1
         if close := getattr(client, "close", None):
             threading.Thread(target=close, daemon=True).start()
 
@@ -134,6 +139,7 @@ class GmailApp(App):
 
     def use_account(self, account: Account | None, client: MailClient | None = None) -> None:
         self.account = account
+        self.several = len(accounts.load_accounts()) > 1
         if account and client:  # just signed in, maybe with a new password
             self.drop_client(account.email)
             self.clients[account.email] = client

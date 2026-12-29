@@ -7,6 +7,7 @@ from datetime import datetime
 
 from textual import work
 
+from gmail_tui import unified
 from gmail_tui.later import (
     BACK, DUE, OWED, REPLIED, SNOOZE, WAITING, Item, lasting_key, look_up, make_item, settle,
 )
@@ -20,10 +21,23 @@ class LaterActions:
     """Part of MailScreen, kept apart because it only touches local reminders."""
 
     def _items(self, kind: str) -> list[Item]:
-        return self.app.later.all(self.client.account.email, kind)
+        return [
+            item for client in unified.members(self.client)
+            for item in self.app.later.all(client.account.email, kind)
+        ]
+
+    def _later_key(self, thread: Thread) -> tuple[str, str]:
+        """The same conversation can be in two accounts, so the account is part of the key."""
+        source = self.source_of(thread)
+        return source.email, lasting_key(source.thread)
 
     def _item(self, kind: str, thread: Thread) -> Item | None:
-        return self.app.later.find(self.client.account.email, kind, lasting_key(thread))
+        email, key = self._later_key(thread)
+        return self.app.later.find(email, kind, key)
+
+    def _make_item(self, kind: str, thread: Thread, until: float = 0) -> Item:
+        source = self.source_of(thread)
+        return make_item(source.email, kind, source.thread, until)
 
     def _clear_snooze(self, thread: Thread) -> Item | None:
         item = self._item(SNOOZE, thread)
@@ -36,10 +50,10 @@ class LaterActions:
         """Conversations back from snooze, and the rest without the snoozed ones."""
         if not self._plain_inbox():
             return [], threads
-        items = {item.key: item for item in self._items(SNOOZE)}
+        items = {(item.account, item.key): item for item in self._items(SNOOZE)}
         back, rest = [], []
         for thread in threads:
-            item = items.get(lasting_key(thread))
+            item = items.get(self._later_key(thread))
             if item is None:
                 rest.append(thread)
             elif item.state == BACK or self._is_over(item, thread):
@@ -57,12 +71,12 @@ class LaterActions:
         for item in self._items(SNOOZE):
             until = datetime.fromtimestamp(item.until)
             over = item.state == BACK or item.until <= time.time()
-            notes[item.key] = "back from snooze" if over else f"snoozed to {until:%b} {until.day}"
+            notes[item.account, item.key] = "back from snooze" if over else f"snoozed to {until:%b} {until.day}"
         for item in self._items(WAITING):
-            notes[item.key] = {REPLIED: "replied", DUE: "no reply yet"}.get(item.state, "waiting")
+            notes[item.account, item.key] = {REPLIED: "replied", DUE: "no reply yet"}.get(item.state, "waiting")
         for item in self._items(OWED):
-            notes[item.key] = "reply later"
-        return {t.key: notes[key] for t in self.threads if (key := lasting_key(t)) in notes}
+            notes[item.account, item.key] = "reply later"
+        return {t.key: notes[key] for t in self.threads if (key := self._later_key(t)) in notes}
 
     def _later_counts(self) -> list[str]:
         if not self._plain_inbox():
@@ -74,6 +88,10 @@ class LaterActions:
             f"{overdue} no reply" if overdue else "",
         ]
 
+    def _unreachable(self, email: str) -> bool:
+        """Whether asking this account now would only hold up the others."""
+        return False
+
     # --- keeping up with time and new mail ---
 
     @work(group="later")
@@ -83,7 +101,7 @@ class LaterActions:
         self.checking = True
         try:
             loaded = {
-                lasting_key(t): t for t in group_threads(self.messages + self.returned)
+                self._later_key(t): t for t in group_threads(self.messages + self.returned)
             } if self.folder.role == "inbox" else {}
             changed = await self._wake_snoozed(loaded) if self._plain_inbox() else False
             changed = await self._check_waiting(loaded) or changed
@@ -92,15 +110,18 @@ class LaterActions:
         if changed:
             self._show_list()
 
-    async def _wake_snoozed(self, loaded: dict[str, Thread]) -> bool:
+    async def _wake_snoozed(self, loaded: dict[tuple, Thread]) -> bool:
         woken, changed = [], False
         for item in self._items(SNOOZE):
-            thread = loaded.get(item.key)
+            thread = loaded.get((item.account, item.key))
             if item.state != BACK and not self._is_over(item, thread):
                 continue
+            if thread is None and self._unreachable(item.account):
+                continue
             if thread is None and not item.key.startswith("hash:"):
+                client = unified.member(self.client, item.account)
                 try:
-                    found = await in_thread(look_up, self.client, item)
+                    found = await in_thread(look_up, client, item)
                 except Exception:
                     continue  # tried again shortly
                 if not self._plain_inbox() or self._items(SNOOZE).count(item) == 0:
@@ -113,7 +134,8 @@ class LaterActions:
                     )
                     changed = True
                     continue
-                messages = [m for m in found[0][1] if (self.folder.name, m.uid) not in self.moved]
+                there = unified.adopt(self.client, client, found[0][1])
+                messages = [m for m in there if (self.folder.name, m.uid) not in self.moved]
                 self.returned += messages
                 changed = True
             if item.state != BACK:
@@ -127,16 +149,18 @@ class LaterActions:
             self.notify(f"{len(woken)} conversations are at the top", title="Back from snooze")
         return changed or bool(woken)
 
-    async def _check_waiting(self, loaded: dict[str, Thread]) -> bool:
+    async def _check_waiting(self, loaded: dict[tuple, Thread]) -> bool:
         changed = False
         for item in self._items(WAITING):
             if item.state == REPLIED:
                 continue
-            thread = loaded.get(item.key)
+            thread = loaded.get((item.account, item.key))
             reply = settle(self.app.later, item, thread.messages) if thread else None
-            if not reply and item.state != DUE and item.until <= time.time():
+            overdue = item.state != DUE and item.until <= time.time()
+            if not reply and overdue and not self._unreachable(item.account):
+                client = unified.member(self.client, item.account)
                 try:
-                    found = await in_thread(look_up, self.client, item)
+                    found = await in_thread(look_up, client, item)
                 except Exception:
                     continue
                 if item not in self._items(WAITING):
@@ -157,18 +181,18 @@ class LaterActions:
     def on_unmount(self) -> None:
         # Once you've seen it, a conversation goes back to its place by date.
         for item in self._items(SNOOZE):
-            if item.state == BACK and item.key in self.revisited:
+            if item.state == BACK and (item.account, item.key) in self.revisited:
                 self.app.later.drop(item)
 
     # --- actions ---
 
     def snooze_threads(self, threads: list[Thread], when: datetime) -> Callable[[], int]:
         """Hide conversations until a time. Returns a function that undoes it."""
-        later, email = self.app.later, self.client.account.email
+        later = self.app.later
         before = [(thread, self._item(SNOOZE, thread)) for thread in threads]
         for thread in threads:
-            later.put(make_item(email, SNOOZE, thread, when.timestamp()))
-            self.revisited.discard(lasting_key(thread))
+            later.put(self._make_item(SNOOZE, thread, when.timestamp()))
+            self.revisited.discard(self._later_key(thread))
         self._leave_reader(threads)
         self._show_list()
 
@@ -209,9 +233,7 @@ class LaterActions:
         if when is None:
             return
         for thread in threads:
-            self.app.later.put(
-                make_item(self.client.account.email, WAITING, thread, when.timestamp())
-            )
+            self.app.later.put(self._make_item(WAITING, thread, when.timestamp()))
         self.marked.clear()
         self._show_list()
         self.notify(f"You'll be reminded {exact(when)}. W shows the list", timeout=5)

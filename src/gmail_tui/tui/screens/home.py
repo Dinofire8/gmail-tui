@@ -80,6 +80,7 @@ class HomeScreen(SwitchActions, Screen):
         self.query_one("#home-account", Static).update(f"v{VERSION} · {who}")
         self._offer_all(self.app.several)
         self.refresh_bindings()
+        self.call_after_refresh(self.app.open_link)
 
     def _offer_all(self, offer: bool) -> None:
         """Have All inboxes in the menu if there's more than one."""

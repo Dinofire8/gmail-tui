@@ -9,12 +9,12 @@ from textual.color import Color
 from textual.screen import ModalScreen
 from textual.theme import Theme
 
-from gmail_tui import accounts, omarchy, people, search, store
+from gmail_tui import accounts, jsonfile, mailto, omarchy, people, search, store
 from gmail_tui.accounts import Account
 from gmail_tui.client import MailClient
 from gmail_tui.config import CUSTOM, DEFAULT_CONFIG, load_config
 from gmail_tui.offline import CachedClient
-from gmail_tui.tui import keys
+from gmail_tui.tui import keys, rescue
 from gmail_tui.tui.mail_watch import MailWatch
 from gmail_tui.tui.palette import Commands
 from gmail_tui.tui.screens.cheatsheet import CheatSheetScreen
@@ -62,6 +62,7 @@ class GmailApp(App):
         Binding("question_mark", "cheat_sheet", "All keys", show=False),
     ]
     COMMANDS = {Commands}
+    lasting = True  # files are still there after closing
 
     def __init__(self) -> None:
         keys.name_all(type(self))
@@ -77,6 +78,7 @@ class GmailApp(App):
         self.sender = Sender(self)
         self.mail_watch = MailWatch(self)
         self.omarchy_stamp: tuple | None = None
+        self.link = ""  # a mailto: link to open once there's an account
         self.calendar_watch = CalendarWatch(self)
         self.changes = ChangeQueue(self)
         self.later = Later(lambda text: self.notify(text, severity="warning", markup=False))
@@ -103,6 +105,20 @@ class GmailApp(App):
         if stamp and stamp != self.omarchy_stamp and omarchy.load():
             self.apply_colors(omarchy.OMARCHY, {})
 
+    def _tell_damaged(self) -> None:
+        """Say which files couldn't be read. Any part of the app may come across one."""
+        while jsonfile.notices:
+            self.notify(jsonfile.notices.pop(0), severity="warning", timeout=20, markup=False)
+
+    def _handle_exception(self, error: Exception) -> None:
+        """Textual would print the variables too, with mail and addresses in them."""
+        self._return_code = 1
+        if self._exception is None:
+            self._exception = error
+            self._exception_event.set()
+            self._exit_renderables.append(rescue.crashed(self, error))
+        self._close_messages_no_wait()
+
     def on_mount(self) -> None:
         self.apply_colors(self.cfg["color_scheme"], self.cfg["theme"])
         if self.config_warning:
@@ -119,6 +135,7 @@ class GmailApp(App):
         self.sender.start()
         self.mail_watch.start()
         self.set_interval(2, self._follow_omarchy)
+        self.set_interval(1, self._tell_damaged)
         self.pilot.start()
 
     def make_client(self, account: Account, secret: str | None = None) -> MailClient:
@@ -217,6 +234,19 @@ class GmailApp(App):
         from gmail_tui.tui.screens.edition import EditionScreen
         if self.client:
             self.push_screen(EditionScreen())
+
+    def open_link(self) -> None:
+        """Start the message a mailto: link asks for. Nothing is saved or sent by itself."""
+        if not self.link or not self.account or isinstance(self.screen, ModalScreen):
+            return
+        link, self.link = self.link, ""
+        try:
+            found = mailto.parse(link)
+        except ValueError as error:
+            self.notify(str(error), severity="error", timeout=10, markup=False)
+            return
+        self.push_screen(ComposeScreen(found.draft, written=True))
+        self.notify(found.note, timeout=10, markup=False)
 
     def action_undo_send(self) -> None:
         if self.sender.can_undo_by_key() and not isinstance(self.screen, ModalScreen):

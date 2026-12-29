@@ -2,6 +2,8 @@
 
 import re
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -16,6 +18,7 @@ from gmail_tui.calendar.events import (
     set_reminder, write,
 )
 from gmail_tui.calendar.words import until_text
+from gmail_tui.jsonfile import locked
 
 ONE, FOLLOWING, ALL = "one", "following", "all"
 
@@ -117,6 +120,16 @@ class Book:
 
     # --- changing ---
 
+    @contextmanager
+    def _changing(self) -> Iterator[None]:
+        """Another copy of the app may be changing the same file."""
+        with self._lock:
+            try:
+                with locked():
+                    yield
+            except OSError as error:
+                raise BookError(f"Couldn't save the calendar: {error}") from error
+
     def _save(self, calendar: Calendar) -> None:
         calendar.add_missing_timezones()
         try:
@@ -130,7 +143,7 @@ class Book:
         calendar.subcomponents = [c for c in calendar.subcomponents if id(c) not in gone]
 
     def add(self, event: Event) -> str:
-        with self._lock:
+        with self._changing():
             calendar = self._read()
             component = write(event)
             calendar.add_component(component)
@@ -139,7 +152,7 @@ class Book:
 
     def update(self, uid: str, event: Event, original: date | None = None) -> None:
         """Change an event, or only the occurrence that was originally at `original`."""
-        with self._lock:
+        with self._changing():
             calendar = self._read()
             main, changed = self._find(calendar, uid)
             if original is not None and "RRULE" in main:
@@ -184,7 +197,7 @@ class Book:
             component.add("RECURRENCE-ID", value)
 
     def delete(self, uid: str, which: str = ALL, original: date | None = None) -> None:
-        with self._lock:
+        with self._changing():
             calendar = self._read()
             main, changed = self._find(calendar, uid)
             first = from_component(main).start
@@ -208,7 +221,7 @@ class Book:
 
     def put(self, components: list[Component], zones: list[Component], remind: int | None) -> None:
         """Store events that came from elsewhere, replacing older copies of them."""
-        with self._lock:
+        with self._changing():
             calendar = self._read()
             uid = str(components[0]["UID"])
             old = self._components(calendar, uid)

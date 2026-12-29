@@ -47,11 +47,12 @@ class ComposeScreen(Screen):
 
     def __init__(
         self, draft: Draft | None = None, held: Hold | None = None, saved: Saved | None = None,
-        account: Account | None = None,
+        account: Account | None = None, written: bool = False,
     ) -> None:
         """`held` and `saved` are for a message that's already on disk.
 
-        The message is from the active account unless given another one.
+        The message is from the active account unless given another one. If it's
+        already `written`, the signature goes under the text instead of above it.
         """
         super().__init__()
         self.account = account or self.app.account
@@ -64,9 +65,10 @@ class ComposeScreen(Screen):
             )
         else:
             markdown = self.app.cfg["compose"]["markdown"]
-            self.draft = replace(
-                with_signature(draft or Draft(), self.account.signature), markdown=markdown
-            )
+            draft = draft or Draft()
+            above = draft.body if written else ""
+            draft = with_signature(replace(draft, body="") if written else draft, self.account.signature)
+            self.draft = replace(draft, body=above + draft.body, markdown=markdown)
         self.attachments = list(self.draft.attachments)
         self.markdown = self.draft.markdown
         self.busy = False  # leaving or sending

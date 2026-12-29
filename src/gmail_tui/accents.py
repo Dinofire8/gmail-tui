@@ -6,7 +6,7 @@ from zlib import crc32
 from textual.color import Color
 
 from gmail_tui.config import valid_color
-from gmail_tui.jsonfile import read_json, write_json
+from gmail_tui.jsonfile import locked, read_json, write_json
 
 FILE = "accents.json"
 PALETTE = {
@@ -35,9 +35,7 @@ class Badge:
 
 def load() -> dict[str, str]:
     """The colors that were chosen, by address."""
-    data = read_json(FILE)
-    if not isinstance(data, dict):
-        return {}
+    data = read_json(FILE, dict) or {}
     return {
         email: color for email, color in data.items() if isinstance(color, str) and valid_color(color)
     }
@@ -47,6 +45,7 @@ def save(colors: dict[str, str]) -> None:
     write_json(FILE, colors)
 
 
+@locked()
 def forget(email: str) -> None:
     colors = load()
     if colors.pop(email, None):

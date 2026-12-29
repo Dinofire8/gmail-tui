@@ -11,7 +11,7 @@ from textual.screen import ModalScreen, Screen
 from textual.widgets import Footer, Header, Input, Label, OptionList
 from textual.widgets.option_list import Option
 
-from gmail_tui.config import save_config
+from gmail_tui.config import load_config, save_config
 from gmail_tui.tui import keys
 from gmail_tui.tui.keys import Entry
 
@@ -163,7 +163,7 @@ class CheatSheetScreen(Screen):
         key = await self.app.push_screen_wait(PressKey(entry))
         if key is None:
             return
-        chosen = {n: k for n, k in self.app.cfg["keys"].items() if n != entry.id}
+        chosen = {n: k for n, k in load_config()[0]["keys"].items() if n != entry.id}
         if key and (key,) != entry.default:
             chosen[entry.id] = key
         try:

@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from gmail_tui import localdata
 from gmail_tui.insights import DAY, Record
+from gmail_tui.jsonfile import locked
 from gmail_tui.models import clean, parse_sender
 
 TIMEOUT = 15
@@ -171,6 +172,7 @@ def load_history(email: str) -> dict[str, dict]:
     }
 
 
+@locked()
 def remember(email: str, address: str, method: Method) -> None:
     history = load_history(email)
     history[address.lower()] = {"at": int(time.time()), "kind": method.kind, "host": method.host}

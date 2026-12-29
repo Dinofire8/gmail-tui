@@ -1,6 +1,5 @@
 import copy
 import json
-import os
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
@@ -72,8 +71,8 @@ def load_config() -> tuple[dict, str | None]:
         user = json.loads(CONFIG_PATH.read_text())
     except FileNotFoundError:
         return merged, None
-    except (OSError, ValueError) as error:
-        return merged, f"Ignoring {CONFIG_PATH}: {error}"
+    except (OSError, ValueError, RecursionError) as error:
+        return merged, f"Using the default settings, as {CONFIG_PATH} can't be read: {error}"
     if not isinstance(user, dict):
         return merged, f"Ignoring {CONFIG_PATH}: expected a JSON object"
 
@@ -108,16 +107,35 @@ def load_config() -> tuple[dict, str | None]:
 
 def save_config(cfg: dict) -> None:
     """Save settings, keeping anything else the user has in the file."""
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    from gmail_tui import jsonfile
+
+    with jsonfile.locked():
+        _merge(cfg, jsonfile)
+
+
+def changed(cfg: dict, before: dict) -> dict:
+    """Only the settings that differ, as another copy of the app may have changed the rest."""
+    found = {}
+    for key, value in cfg.items():
+        if value == before.get(key):
+            continue
+        if key != "keys" and isinstance(value, dict):
+            value = {name: item for name, item in value.items() if item != before[key].get(name)}
+        found[key] = value
+    # Without a scheme, custom colors would mean that they are in use.
+    return found | {"color_scheme": cfg["color_scheme"]} if "theme" in found else found
+
+
+def _merge(cfg: dict, jsonfile) -> None:
     try:
         data = json.loads(CONFIG_PATH.read_text())
         if not isinstance(data, dict):
             raise ValueError
     except FileNotFoundError:
         data = {}
-    except ValueError:
+    except (ValueError, RecursionError):
         # Unreadable, but maybe hand-edited: keep it rather than overwrite it.
-        os.replace(CONFIG_PATH, CONFIG_PATH.with_suffix(".json.bak"))
+        jsonfile.set_aside(CONFIG_PATH)
         data = {}
     for key, value in cfg.items():
         # A key that was put back to its default has to go from the file too.
@@ -125,9 +143,7 @@ def save_config(cfg: dict) -> None:
             data[key].update(value)
         else:
             data[key] = value
-    tmp = CONFIG_PATH.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2))
-    os.replace(tmp, CONFIG_PATH.resolve())  # follow a symlink into dotfiles
+    jsonfile.write_private(CONFIG_PATH, json.dumps(data, indent=2).encode())
 
 
 def create_default_config() -> bool:

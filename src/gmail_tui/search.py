@@ -1,12 +1,10 @@
 """Understanding what is typed in the search box."""
 
-import json
-import os
 import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
-from gmail_tui import config
+from gmail_tui.jsonfile import locked, read_json, write_json
 from gmail_tui.models import clean
 
 COLUMNS = {"from": "sender", "to": "recipient", "subject": "subject"}
@@ -239,26 +237,11 @@ def to_imap(query: Query) -> list[tuple[str, str]]:
 # --- recent and saved searches ---
 
 
-def _path():
-    return config.CONFIG_DIR / "searches.json"
+FILE = "searches.json"
 
 
 def _read() -> dict:
-    try:
-        data = json.loads(_path().read_text())
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
-def _write(data: dict) -> None:
-    path = _path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.unlink(missing_ok=True)
-    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
-        json.dump(data, f, indent=2)
-    os.replace(tmp, path)
+    return read_json(FILE, dict) or {}
 
 
 def load_searches(email: str) -> tuple[list[str], list[str]]:
@@ -276,15 +259,17 @@ def load_searches(email: str) -> tuple[list[str], list[str]]:
 def _store(email: str, saved: list[str], recent: list[str]) -> None:
     data = _read()
     data[email] = {"saved": saved, "recent": recent}
-    _write(data)
+    write_json(FILE, data)
 
 
+@locked()
 def remember(email: str, text: str) -> None:
     saved, recent = load_searches(email)
     if text not in saved:
         _store(email, saved, [text, *(t for t in recent if t != text)][:RECENT])
 
 
+@locked()
 def toggle_saved(email: str, text: str) -> bool:
     """Save a search, or stop saving it. Returns whether it is saved now."""
     saved, recent = load_searches(email)
@@ -295,11 +280,13 @@ def toggle_saved(email: str, text: str) -> bool:
     return True
 
 
+@locked()
 def drop(email: str, text: str) -> None:
     saved, recent = load_searches(email)
     _store(email, [t for t in saved if t != text], [t for t in recent if t != text])
 
 
+@locked()
 def forget(email: str, recent_only: bool = False) -> None:
     data = _read()
     if email not in data:
@@ -308,4 +295,4 @@ def forget(email: str, recent_only: bool = False) -> None:
         _store(email, load_searches(email)[0], [])
     else:
         del data[email]
-        _write(data)
+        write_json(FILE, data)

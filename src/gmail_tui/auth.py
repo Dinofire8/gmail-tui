@@ -1,14 +1,15 @@
 """Secret storage and the optional Google OAuth login."""
 
 import json
-import os
 from pathlib import Path
 
 import keyring
 from keyring.errors import KeyringError
 
 from gmail_tui import config
+from gmail_tui.jsonfile import locked, read_json, write_json
 
+FILE = "secrets.json"
 SERVICE = "gmail-tui"
 # IMAP and SMTP only accept this scope; the narrower gmail.* scopes are API-only.
 SCOPES = ["https://mail.google.com/"]
@@ -23,43 +24,33 @@ class AuthError(Exception):
 # user can read.
 
 
-def _secrets_file() -> Path:
-    return config.CONFIG_DIR / "secrets.json"
-
-
 def _read_file() -> dict:
-    try:
-        data = json.loads(_secrets_file().read_text())
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
+    return read_json(FILE, dict) or {}
 
 
-def _write_file(data: dict) -> None:
-    path = _secrets_file()
-    if not data:
-        path.unlink(missing_ok=True)
+def _keep(email: str, secret: str | None) -> None:
+    """Put a secret in the file, or take it out."""
+    if _read_file().get(email) == secret:
         return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.unlink(missing_ok=True)
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w") as f:
-        json.dump(data, f)
-    os.replace(tmp, path)
+    with locked():
+        data = _read_file()
+        data.pop(email, None)
+        if secret is not None:
+            data[email] = secret
+        if data:
+            write_json(FILE, data)
+        else:
+            (config.CONFIG_DIR / FILE).unlink(missing_ok=True)
 
 
 def save_secret(email: str, secret: str) -> bool:
     """Store a secret. Returns False if it had to go in a file, not the keyring."""
-    stored = _read_file()
     try:
         keyring.set_password(SERVICE, email, secret)
     except KeyringError:
-        stored[email] = secret
-        _write_file(stored)
+        _keep(email, secret)
         return False
-    if stored.pop(email, None) is not None:
-        _write_file(stored)
+    _keep(email, None)
     return True
 
 
@@ -74,9 +65,7 @@ def load_secret(email: str) -> str | None:
 
 
 def delete_secret(email: str) -> None:
-    stored = _read_file()
-    if stored.pop(email, None) is not None:
-        _write_file(stored)
+    _keep(email, None)
     try:
         if keyring.get_password(SERVICE, email) is not None:
             keyring.delete_password(SERVICE, email)

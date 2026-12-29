@@ -3,12 +3,15 @@ import subprocess
 import sys
 import time
 import webbrowser
+from dataclasses import replace
 from datetime import datetime
 
 import keyring.core
 import pytest
 
-from gmail_tui import accounts, config, drafts
+from gmail_tui import accounts, autopilot, config, drafts
+from gmail_tui.autopilot import Rule
+from gmail_tui.autopilot_run import InboxMail, run_rules, undo
 from gmail_tui.compose import Draft, build_message
 from gmail_tui.demo import letters
 from gmail_tui.demo.app import MAIN, DemoApp, DemoBadge
@@ -106,7 +109,27 @@ def test_sending_lands_in_sent_and_gets_an_answer(monkeypatch):
 
 def test_anything_else_fails_instead_of_connecting():
     with pytest.raises(Exception, match="part of the demo"):
-        DemoClient(MAIN, mailbox())._run(lambda conn: conn.noop())
+        DemoClient(MAIN, mailbox())._run(lambda conn: conn.uid("EXPUNGE", "1"))
+
+
+def test_mail_rules_work_in_the_demo():
+    box = mailbox()
+    box.coming = []
+    mail = InboxMail(DemoClient(MAIN, box))
+    now = datetime.now()
+    with autopilot.changing(MAIN.email, create=True) as book:
+        book.rules.append(Rule(
+            senders=["quack@example.com"], mark_read=True, move="archive", on=True,
+            since=int(now.timestamp()) - 5,
+        ))
+    assert not run_rules(mail).done
+    item = box.add(replace(letters.current(now)[0], sender="Duck <quack@example.com>", when=now,
+                           talk="", home="INBOX", unread=True, starred=False))
+    [run] = run_rules(mail).done
+    assert item.home == "" and item.seen and len(run.items) == 1
+    assert undo(mail, run.id) == (1, [])
+    assert item.home == "INBOX" and not item.seen
+    assert not run_rules(mail).done
 
 
 async def test_demo_app():

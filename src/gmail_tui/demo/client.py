@@ -1,12 +1,15 @@
 """Stands in for the mail server, with everything in memory."""
 
 import email
+import re
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from email.message import EmailMessage
 from functools import cached_property
+from imaplib import Time2Internaldate
 
 from gmail_tui import search
 from gmail_tui.accounts import Account
@@ -39,6 +42,11 @@ class Item:
     def _headers(self) -> Summary:
         head = self.raw.partition(b"\n\n")[0] + b"\n\n"
         return Summary.from_headers(self.uid, head, set(), self.when, self.thread)
+
+    @cached_property
+    def message_id(self) -> str:
+        head = self.raw.partition(b"\n\n")[0] + b"\n\n"
+        return str(email.message_from_bytes(head).get("Message-ID", "")).strip()
 
     @property
     def summary(self) -> Summary:
@@ -133,6 +141,91 @@ def _matches(item: Item, query: search.Query) -> bool:
     return all(t.text.lower() in fields.get(t.column, everything).lower() for t in query.terms)
 
 
+class Connection:
+    """The few server commands that mail rules and the daily edition send themselves."""
+
+    capabilities = ("IMAP4REV1", "MOVE", "X-GM-EXT-1")
+
+    def __init__(self, mailbox: Mailbox) -> None:
+        self.mailbox = mailbox
+        self.folder = ""
+
+    def select(self, name: str) -> tuple:
+        self.folder = name.strip('"')
+        return "OK", [str(len(self.mailbox.inside(self.folder))).encode()]
+
+    def response(self, code: str) -> tuple:
+        return code, [b"1" if code == "UIDVALIDITY" else None]
+
+    def noop(self) -> tuple:
+        self.mailbox.receive()
+        return "OK", [b""]
+
+    def shutdown(self) -> None:
+        pass
+
+    def uid(self, command: str, *args: str) -> tuple:
+        action = {
+            "SEARCH": self._search, "FETCH": self._fetch, "STORE": self._store,
+            "MOVE": self._put, "COPY": self._put,  # a message is only ever in one place
+        }.get(command)
+        if action is None:
+            raise MailError("That isn't part of the demo.")
+        return "OK", action(*args)
+
+    def _chosen(self, uids: str) -> list[Item]:
+        items = sorted(self.mailbox.inside(self.folder), key=lambda i: i.uid)
+        top = items[-1].uid if items else 0
+        chosen = set()
+        for part in uids.split(","):
+            first, _, last = part.partition(":")
+            ends = [top if end == "*" else int(end) for end in (first, last or first)]
+            chosen |= {i.uid for i in items if min(ends) <= i.uid <= max(ends)}
+        return [i for i in items if i.uid in chosen]
+
+    def _search(self, key: str, *rest: str) -> list:
+        if key == "UID":
+            found = self._chosen(rest[0])
+        elif key == "ON":
+            day = datetime.strptime(rest[0], "%d-%b-%Y").date()
+            found = [i for i in self._chosen("1:*") if i.when.date() == day]
+        elif key == "HEADER" and rest[0] == "Message-ID":
+            found = [i for i in self._chosen("1:*") if i.message_id == rest[1].strip('"')]
+        else:
+            raise MailError("That isn't part of the demo.")
+        return [" ".join(str(i.uid) for i in found).encode()]
+
+    def _fetch(self, uids: str, what: str) -> list:
+        rows = []
+        for item in self._chosen(uids):
+            flags = " ".join(["\\Seen"] * item.seen + ["\\Flagged"] * item.starred)
+            meta = (
+                f"1 (UID {item.uid} FLAGS ({flags}) X-GM-THRID {item.thread} "
+                f"INTERNALDATE {Time2Internaldate(item.when.astimezone())}"
+            )
+            if "HEADER" in what:
+                head = item.raw.partition(b"\n\n")[0] + b"\n\n"
+                rows += [(f"{meta} BODY[HEADER] {{{len(head)}}}".encode(), head), b")"]
+            else:
+                rows.append(f"{meta})".encode())
+        return rows or [None]
+
+    def _store(self, uids: str, how: str, flags: str) -> list:
+        for item in self._chosen(uids):
+            for flag in re.findall(r"\\\w+", flags):
+                if flag == "\\Seen":
+                    item.seen = how[0] == "+"
+                elif flag == "\\Flagged":
+                    item.starred = how[0] == "+"
+        return [None]
+
+    def _put(self, uids: str, folder: str) -> list:
+        name = folder.strip('"')
+        for item in self._chosen(uids):
+            item.home = "" if name == "All Mail" else name
+        return [None]
+
+
 class DemoClient(MailClient):
     """Answers like MailClient. Whatever isn't replaced here fails instead of connecting."""
 
@@ -144,6 +237,15 @@ class DemoClient(MailClient):
         raise MailError("That isn't part of the demo.")
 
     _open_smtp = _open_imap
+
+    def _connect(self) -> Connection:
+        if self._conn is None:
+            self._conn, self._selected, self._gmail = Connection(self.mailbox), None, True
+        return self._conn
+
+    def _run[T](self, action: Callable[[Connection], T]) -> T:
+        with self.mailbox.lock:
+            return super()._run(action)
 
     def _find(self, folder: str, uids: list[int], thread_key: str = "") -> list[Item]:
         """Messages by number, with the rest of their conversation if it's in the same folder."""

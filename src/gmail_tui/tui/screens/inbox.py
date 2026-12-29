@@ -121,6 +121,8 @@ class MailScreen(CalendarActions, LaterActions, ReaderScreen):
         ("space", "mark", "Mark"),
         ("U", "undo", "Undo"),
         ("L", "lanes", "Lanes"),
+        ("A", "app.autopilot", "Autopilot"),
+        ("B", "app.edition", "Daily Edition"),
         Binding("j", "step(1)", "Down", show=False),
         Binding("k", "step(-1)", "Up", show=False),
     ]

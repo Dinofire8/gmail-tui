@@ -20,6 +20,7 @@ from gmail_tui.insights import Record
 from gmail_tui.models import (
     Attachment, Email, Summary, Thread, display_name, group_threads, parse_sender, split_addresses,
 )
+from gmail_tui.tui.offline import OfflineBar, is_offline, saved_list
 from gmail_tui.tui.screens.compose import ComposeScreen
 from gmail_tui.tui.screens.dialogs import Pick
 from gmail_tui.tui.screens.people import PeopleScreen, PersonCard
@@ -107,6 +108,7 @@ class MailScreen(Screen):
         ("u", "toggle_unread", "Read/unread"),
         ("s", "toggle_star", "Star"),
         ("slash", "search", "Search"),
+        Binding("ctrl+f", "search_saved", "Search saved mail", priority=True),
         ("g", "folders", "Folders"),
         ("l", "links", "Links"),
         ("v", "attachments", "Save files"),
@@ -136,6 +138,7 @@ class MailScreen(Screen):
 
     def compose(self) -> ComposeResult:
         yield Header()
+        yield OfflineBar()
         with Horizontal(id="panes"):
             with Vertical(id="list-panel"):
                 yield Input(placeholder="Search, then Enter", id="search")
@@ -173,6 +176,8 @@ class MailScreen(Screen):
                 self.folder = await in_thread(self.client.folder, self.role)
                 if self.folder is None:
                     raise RuntimeError(f"This account has no {self.role} folder")
+            if not (more or self.messages or self.query_text):
+                await self._show_saved(page)
             offset = len(self.messages) if more else 0
             limit = page if more else max(page, len(self.messages))
             found, self.has_more = await in_thread(
@@ -201,6 +206,15 @@ class MailScreen(Screen):
             for _, addr in split_addresses(message.sender, message.to):
                 self.app.known_addresses[addr] = None
         self._show_list()
+
+    async def _show_saved(self, page: int) -> None:
+        """Start with the list as it was last time, while the server is asked."""
+        saved = await in_thread(saved_list, self.client, self.folder.name, page)
+        if saved and saved[0]:
+            self.messages = [m for m in saved[0] if (self.folder.name, m.uid) not in self.moved]
+            self.has_more = saved[1]
+            self._show_list()
+            self.query_one("#list-panel").border_subtitle = "Checking for new mail…"
 
     def _outgoing(self) -> bool:
         return self.folder is not None and self.folder.role in ("sent", "drafts")
@@ -261,7 +275,7 @@ class MailScreen(Screen):
             return
         self.emails = emails
         self.query_one("#message", Static).update(render_thread(emails, omitted))
-        if thread.unread and self.app.cfg["inbox"]["mark_read_on_open"]:
+        if thread.unread and not is_offline(self.client) and self.app.cfg["inbox"]["mark_read_on_open"]:
             self._set_flag(thread, "\\Seen", True)
 
     def action_back(self) -> None:
@@ -417,6 +431,11 @@ class MailScreen(Screen):
         search = self.query_one("#search", Input)
         search.add_class("open")
         search.focus()
+
+    def action_search_saved(self) -> None:
+        from gmail_tui.tui.screens.search import SearchScreen
+
+        self.app.push_screen(SearchScreen(), lambda _: self._refresh_quietly())
 
     @on(Input.Submitted, "#search")
     def _search(self, event: Input.Submitted) -> None:

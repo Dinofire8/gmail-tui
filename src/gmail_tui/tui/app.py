@@ -11,6 +11,8 @@ from gmail_tui import accounts
 from gmail_tui.accounts import Account
 from gmail_tui.client import MailClient
 from gmail_tui.config import CUSTOM, DEFAULT_CONFIG, load_config
+from gmail_tui.later import Later
+from gmail_tui.tui.changes import ChangeQueue
 from gmail_tui.tui.screens.compose import ComposeScreen
 from gmail_tui.tui.screens.dialogs import Confirm
 from gmail_tui.tui.screens.home import HomeScreen
@@ -45,6 +47,8 @@ class GmailApp(App):
         self.client: MailClient | None = None
         self.known_addresses: dict[str, None] = {}
         self.pending = 0  # changes still on their way to the server
+        self.changes = ChangeQueue(self)
+        self.later = Later(lambda text: self.notify(text, severity="warning", markup=False))
         self.register_theme(make_theme("purple", DEFAULT_CONFIG["theme"]))
 
     def apply_colors(self, scheme: str, colors: dict) -> None:
@@ -83,14 +87,17 @@ class GmailApp(App):
         if isinstance(self.screen, Confirm):
             return
         unsent = any(isinstance(s, ComposeScreen) and s.edited for s in self.screen_stack)
-        if unsent and not self.pending and not await self.push_screen_wait(
+        sending = self.pending > len(self.changes.held)
+        if unsent and not sending and not await self.push_screen_wait(
             Confirm("Quit and discard your unsent message?", "Quit")
         ):
             return
+        self.changes.flush()
         if self.pending:
             self.notify("Finishing up…")
-            for _ in range(100):
-                if not self.pending:
-                    break
+            left, tries = self.pending, 0
+            while self.pending and tries < 100:  # give up after 10 seconds without progress
                 await asyncio.sleep(0.1)
+                tries = tries + 1 if self.pending >= left else 0
+                left = self.pending
         self.exit()

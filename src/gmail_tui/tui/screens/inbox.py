@@ -1,5 +1,6 @@
 import re
 import webbrowser
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -16,12 +17,21 @@ from textual.widgets.option_list import Option
 
 from gmail_tui import compose
 from gmail_tui.client import Folder
+from gmail_tui.config import save_config
+from gmail_tui.lanes import LANES, thread_lane
+from gmail_tui.later import lasting_key
 from gmail_tui.models import (
     Attachment, Email, Summary, Thread, display_name, group_threads, split_addresses,
 )
+from gmail_tui.tui import changes
+from gmail_tui.tui.changes import Change
+from gmail_tui.tui.later_actions import LaterActions
 from gmail_tui.tui.screens.compose import ComposeScreen
-from gmail_tui.tui.screens.dialogs import Pick
+from gmail_tui.tui.screens.dialogs import Confirm, Pick
 from gmail_tui.tui.tasks import in_thread
+
+
+BIG_BATCH = 10  # ask before changing more conversations than this
 
 
 def short_date(date: datetime) -> str:
@@ -31,7 +41,7 @@ def short_date(date: datetime) -> str:
     return f"{date:%b} {date.day}" if date.year == now.year else f"{date:%Y-%m-%d}"
 
 
-def thread_row(thread: Thread, outgoing: bool) -> Table:
+def thread_row(thread: Thread, outgoing: bool, marked: bool = False, note: str = "") -> Table:
     latest = thread.latest
     if outgoing:
         who = "To: " + ", ".join(n or a for n, a in split_addresses(latest.to))
@@ -44,11 +54,16 @@ def thread_row(thread: Thread, outgoing: bool) -> Table:
     row.add_column(width=1)
     row.add_column(ratio=1, no_wrap=True, overflow="ellipsis")
     row.add_column(justify="right", no_wrap=True)
-    row.add_row("●" if thread.unread else "", Text(who, style), Text(short_date(latest.date)))
+    row.add_row("✓" if marked else "●" if thread.unread else "", Text(who, style), Text(short_date(latest.date), justify="right"))
     row.add_row(
-        "★" if thread.starred else "", Text(latest.subject or "(no subject)", style or "dim"), ""
+        "★" if thread.starred else "", Text(latest.subject or "(no subject)", style or "dim"),
+        Text(note, "italic", justify="right"),
     )
     return row
+
+
+def count(threads: list[Thread]) -> str:
+    return "1 conversation" if len(threads) == 1 else f"{len(threads)} conversations"
 
 
 def render_thread(emails: list[Email], omitted: int) -> Text:
@@ -91,16 +106,18 @@ def save_attachment(item: Attachment, folder: Path) -> Path:
     raise OSError(f"Too many files named {name}")
 
 
-class MailScreen(Screen):
+class MailScreen(LaterActions, Screen):
     BINDINGS = [
         ("question_mark", "toggle_keys", "All keys"),
         ("escape", "back", "Back"),
+        ("T", "sprint", "Sprint"),
         ("c", "compose", "Compose"),
         ("r", "reply", "Reply"),
         ("a", "reply_all", "Reply all"),
         ("f", "forward", "Forward"),
         ("e", "move('archive')", "Archive"),
         ("d", "move('trash')", "Trash"),
+        ("z", "snooze", "Snooze"),
         ("u", "toggle_unread", "Read/unread"),
         ("s", "toggle_star", "Star"),
         ("slash", "search", "Search"),
@@ -109,6 +126,12 @@ class MailScreen(Screen):
         ("v", "attachments", "Save files"),
         ("m", "more", "Load more"),
         ("ctrl+r,f5", "refresh", "Refresh"),
+        ("Z", "snoozed", "Snoozed list"),
+        ("w", "remind", "Remind if no reply"),
+        ("W", "waiting", "Waiting on"),
+        ("space", "mark", "Mark"),
+        ("U", "undo", "Undo"),
+        ("L", "lanes", "Lanes"),
         Binding("j", "step(1)", "Down", show=False),
         Binding("k", "step(-1)", "Up", show=False),
     ]
@@ -125,6 +148,12 @@ class MailScreen(Screen):
         self.opened: Thread | None = None
         self.emails: list[Email] = []
         self.moved: set[tuple[str, int]] = set()  # hidden even if a slow fetch returns them
+        self.returned: list[Summary] = []  # back from snooze, but too old to be loaded
+        self.rows: list[Thread | None] = []  # None for a lane's heading
+        self.marked: set[str] = set()
+        self.undos: list[Callable[[], int]] = []
+        self.checking = False
+        self.revisited: set[str] = set()
 
     def compose(self) -> ComposeResult:
         yield Header()
@@ -138,6 +167,7 @@ class MailScreen(Screen):
 
     def on_mount(self) -> None:
         self.client = self.app.client
+        self.moved = self.app.changes.moving(self.client)
         self.title = self.app.account.email
         self.options = self.query_one("#thread-list", OptionList)
         self.reader = self.query_one("#reader", VerticalScroll)
@@ -146,6 +176,7 @@ class MailScreen(Screen):
         seconds = self.app.cfg["inbox"]["refresh_seconds"]
         if seconds:
             self.set_interval(max(30, seconds), self._refresh_quietly)
+        self.set_interval(30, self._look_after)
 
     # --- list ---
 
@@ -193,39 +224,107 @@ class MailScreen(Screen):
             for _, addr in split_addresses(message.sender, message.to):
                 self.app.known_addresses[addr] = None
         self._show_list()
+        self._look_after()
 
     def _outgoing(self) -> bool:
         return self.folder is not None and self.folder.role in ("sent", "drafts")
 
-    def _show_list(self) -> None:
+    def _show_list(self, focus: str | None = None) -> None:
         current = self._highlighted()
+        focus = focus or (current.key if current else None)
         index = self.options.highlighted or 0
-        self.threads = group_threads(self.messages)
+        known = {m.uid for m in self.messages}
+        self.returned = [m for m in self.returned if m.uid not in known]
+        threads = group_threads(self.messages + self.returned)
+        back, threads = self._without_snoozed(threads)
+        self.rows = [*back]
+        if self._in_lanes():
+            headings = {}
+            for lane in LANES:
+                if members := [t for t in threads if thread_lane(t) == lane]:
+                    headings[len(self.rows)] = f"{lane} · {len(members)}"
+                    self.rows += [None, *members]
+        else:
+            headings = {}
+            self.rows += threads
+        self.threads = [t for t in self.rows if t]
+        self.marked &= {t.key for t in self.threads}
+        self.notes = self._later_notes()
         self.options.clear_options()
         self.options.add_options(
-            [Option(thread_row(t, self._outgoing())) for t in self.threads]
-            or [Option("Nothing here", disabled=True)]
+            [
+                Option(self._row(t)) if t else Option(Text(headings[i], "bold underline"), disabled=True)
+                for i, t in enumerate(self.rows)
+            ]
+            or [Option(Text("Nothing here", "dim"), disabled=True)]
         )
         if self.threads:
-            keys = [t.key for t in self.threads]
-            if current and current.key in keys:
-                index = keys.index(current.key)
-            self.options.highlighted = min(index, len(self.threads) - 1)
+            places = [i for i, t in enumerate(self.rows) if t]
+            same = [i for i in places if self.rows[i].key == focus]
+            self.options.highlighted = next(
+                iter(same or [i for i in places if i >= index]), places[-1]
+            )
+        self._show_titles()
+
+    def _row(self, thread: Thread) -> Table:
+        note = self.notes.get(thread.key, "")
+        return thread_row(thread, self._outgoing(), thread.key in self.marked, note)
+
+    def _show_titles(self) -> None:
         unread = sum(t.unread for t in self.threads)
         panel = self.query_one("#list-panel")
         name = f"“{self.query_text}” in {self.folder.label}" if self.query_text else self.folder.label
-        panel.border_title = Text(f"{name} · {unread} unread" if unread else name).markup
-        panel.border_subtitle = "m: load more" if self.has_more else ""
+        parts = [name, f"{unread} unread" if unread else "", *self._later_counts()]
+        panel.border_title = Text(" · ".join(p for p in parts if p)).markup
+        if self.marked:
+            panel.border_subtitle = f"{len(self.marked)} marked · Esc: clear"
+        else:
+            panel.border_subtitle = "m: load more" if self.has_more else ""
+
+    def _in_lanes(self) -> bool:
+        return self.app.cfg["inbox"]["lanes"] and self._plain_inbox()
+
+    def _plain_inbox(self) -> bool:
+        return self.folder is not None and self.folder.role == "inbox" and not self.query_text
+
+    def action_lanes(self) -> None:
+        if not self._plain_inbox():
+            self.notify("Lanes only sort the inbox")
+            return
+        cfg = self.app.cfg["inbox"]
+        cfg["lanes"] = not cfg["lanes"]
+        try:
+            save_config({"inbox": {"lanes": cfg["lanes"]}})
+        except OSError as error:
+            self._error(error)
+        self._show_list()
 
     def _highlighted(self) -> Thread | None:
         index = self.options.highlighted
-        return self.threads[index] if index is not None and index < len(self.threads) else None
+        return self.rows[index] if index is not None and index < len(self.rows) else None
 
     def _target(self) -> Thread | None:
         """What an action applies to: the open thread in the reader, else the row."""
         if self.focused is self.reader and self.opened:
             return self.opened
         return self._highlighted()
+
+    def _targets(self) -> list[Thread]:
+        """The marked conversations, or the one an action would apply to."""
+        if self.marked and self.focused is not self.reader:
+            return [t for t in self.threads if t.key in self.marked]
+        thread = self._target()
+        return [thread] if thread else []
+
+    def action_mark(self) -> None:
+        if self.focused is self.reader:
+            self.reader.scroll_page_down()
+        elif thread := self._highlighted():
+            self.marked ^= {thread.key}
+            self.options.replace_option_prompt_at_index(self.options.highlighted, self._row(thread))
+            if thread is not self.threads[-1]:
+                self.options.action_cursor_down()
+            self._show_titles()
 
     def _error(self, error: Exception) -> None:
         self.notify(str(error) or type(error).__name__, severity="error", timeout=8, markup=False)
@@ -252,6 +351,7 @@ class MailScreen(Screen):
             self.query_one("#message", Static).update(f"Couldn't open this message.\n\n{error}")
             return
         self.emails = emails
+        self.revisited.add(lasting_key(thread))
         self.query_one("#message", Static).update(render_thread(emails, omitted))
         if thread.unread and self.app.cfg["inbox"]["mark_read_on_open"]:
             self._set_flag(thread, "\\Seen", True)
@@ -261,6 +361,9 @@ class MailScreen(Screen):
         if self.focused is self.reader:
             self.remove_class("reading")
             self.options.focus()
+        elif self.marked and self.focused is self.options:
+            self.marked.clear()
+            self._show_list()
         elif search.has_class("open") or self.query_text:
             search.remove_class("open")
             search.value = ""
@@ -287,56 +390,163 @@ class MailScreen(Screen):
 
     # --- changing ---
 
-    @work(group="change")
-    async def _change(self, function, *args) -> None:
+    def _change(self, function, *args) -> None:
         """Send a change that the list already shows; reload if it failed."""
-        self.app.pending += 1
-        try:
-            await in_thread(function, *args)
-        except Exception as error:
-            self._error(error)
-            self.moved.clear()
-            self._load(quiet=True)
-        finally:
-            self.app.pending -= 1
+        self.app.changes.add(Change(function, args, self._change_failed))
 
-    def _set_flag(self, thread: Thread, flag: str, on: bool) -> None:
-        uids = set(thread.uids)
-        for message in (*self.messages, *thread.messages):
+    def _change_failed(self) -> None:
+        if self.is_attached:
+            self._load(quiet=True)
+
+    def _show_flag(self, threads: list[Thread], flag: str, on: bool) -> None:
+        uids = {uid for thread in threads for uid in thread.uids}
+        for message in (*self.messages, *self.returned, *(m for t in threads for m in t.messages)):
             if message.uid in uids:
                 if flag == "\\Seen":
                     message.unread = not on
                 else:
                     message.starred = on
         self._show_list()
-        self._change(self.client.set_flag, self.folder.name, thread.uids, thread.key, flag, on)
+
+    def _set_flag(self, thread: Thread, flag: str, on: bool) -> None:
+        self._set_flags([thread], flag, on)
+
+    def _set_flags(self, threads: list[Thread], flag: str, on: bool) -> None:
+        self._show_flag(threads, flag, on)
+        for t in threads:
+            self._change(self.client.set_flag, self.folder.name, t.uids, t.key, flag, on)
+
+    def _if_sure(self, threads: list[Thread], action: str, change: Callable[[], None]) -> None:
+        """Change conversations and clear the marks, asking first if there are many."""
+
+        def answered(sure: bool | None) -> None:
+            if sure:
+                self.marked.clear()
+                change()
+
+        if len(threads) > BIG_BATCH:
+            self.app.push_screen(Confirm(f"{action} {count(threads)}?", action), answered)
+        elif threads:
+            answered(True)
+
+    def _flag_targets(self, threads: list[Thread], flag: str, on: bool, action: str) -> None:
+        self._if_sure(threads, action, lambda: self._set_flags(threads, flag, on))
 
     def action_toggle_unread(self) -> None:
-        if thread := self._target():
-            self._set_flag(thread, "\\Seen", thread.unread)
+        threads = self._targets()
+        read = any(t.unread for t in threads)
+        self._flag_targets(threads, "\\Seen", read, "Mark read" if read else "Mark unread")
 
     def action_toggle_star(self) -> None:
-        if thread := self._target():
-            self._set_flag(thread, "\\Flagged", not thread.starred)
+        threads = self._targets()
+        star = not all(t.starred for t in threads)
+        self._flag_targets(threads, "\\Flagged", star, "Star" if star else "Unstar")
 
     def action_move(self, role: str) -> None:
-        thread = self._target()
-        if not thread:
+        threads = self._targets()
+        if not threads:
             return
         if self.folder.role == role or (role == "archive" and self.folder.role != "inbox"):
             self.notify("Already in Trash" if role == "trash" else "Only inbox mail can be archived")
             return
-        uids = set(thread.uids)
-        self.messages = [m for m in self.messages if m.uid not in uids]
-        if self.opened and self.opened.key == thread.key:
+        self._if_sure(
+            threads, "Archive" if role == "archive" else "Trash", lambda: self._move(threads, role)
+        )
+
+    def _move(self, threads: list[Thread], role: str) -> None:
+        self.undos.append(self.hold_moves(threads, role, changes.HOLD_SECONDS))
+        what = "" if len(threads) == 1 else f" {count(threads)}"
+        done = f"Archived{what}" if role == "archive" else f"Moved{what} to Trash"
+        self.notify(f"{done}. U to undo", timeout=max(2, changes.HOLD_SECONDS))
+
+    def hold_moves(self, threads: list[Thread], role: str, hold: float | None) -> Callable[[], int]:
+        """Take conversations off the list and send the moves after a delay.
+
+        Returns a function that takes them back, giving how many weren't sent yet.
+        """
+        place = (self.folder.name, self.query_text)
+        gone = {(self.folder.name, uid) for t in threads for uid in t.uids}
+        snoozes = {t.key: self._clear_snooze(t) for t in threads}
+        self.moved |= gone
+        self.messages = [m for m in self.messages if (self.folder.name, m.uid) not in gone]
+        self.returned = [m for m in self.returned if (self.folder.name, m.uid) not in gone]
+        self._leave_reader(threads)
+        self._show_list()
+
+        def put_back(taken: list[Change]) -> None:
+            back = [change.thread for change in taken]
+            for change in taken:
+                if change.snooze:
+                    self.app.later.put(change.snooze)
+            self.moved -= {(place[0], uid) for t in back for uid in t.uids}
+            if back and place == (self.folder.name, self.query_text):
+                known = {m.uid for m in self.messages}
+                self.messages += [m for t in back for m in t.messages if m.uid not in known]
+                self._show_list(back[0].key)
+
+        def send(thread: Thread) -> Change:
+            change = Change(
+                self.client.move, (place[0], thread.uids, thread.key, role),
+                thread=thread, snooze=snoozes[thread.key],
+            )
+
+            def failed() -> None:
+                if self.is_attached:
+                    put_back([change])
+                    self._load(quiet=True)
+                elif change.snooze:
+                    self.app.later.put(change.snooze)
+
+            change.failed = failed
+            return self.app.changes.add(change, hold)
+
+        sent = [send(thread) for thread in threads]
+
+        def undo() -> int:
+            taken = [change for change in sent if self.app.changes.cancel(change)]
+            put_back(taken)
+            return len(taken)
+
+        return undo
+
+    def _leave_reader(self, threads: list[Thread]) -> None:
+        """Close the open message if its conversation just left the list."""
+        if self.opened and self.opened.key in {t.key for t in threads}:
             self.opened, self.emails = None, []
             self.query_one("#message", Static).update("Select a message")
             self.remove_class("reading")
             self.options.focus()
-        self.moved |= {(self.folder.name, uid) for uid in uids}
-        self._show_list()
-        self.notify("Archived" if role == "archive" else "Moved to Trash", timeout=2)
-        self._change(self.client.move, self.folder.name, thread.uids, thread.key, role)
+
+    def action_undo(self) -> None:
+        if not self.undos:
+            self.notify("Nothing to undo")
+        elif restored := self.undos.pop()():
+            self.notify("Undone" if restored == 1 else f"Undone for {restored} conversations", timeout=2)
+        else:
+            self.undos.clear()  # anything before it was sent even earlier
+            self.notify(
+                "Too late to undo: the change has been sent. Trashed mail is in Trash, "
+                "archived mail in " + ("All Mail." if self.app.account.provider_id == "gmail" else "Archive."),
+                timeout=6,
+            )
+
+    @work(exclusive=True, group="pick")
+    async def action_sprint(self) -> None:
+        from gmail_tui.tui.screens.sprint import LENGTHS, SprintScreen
+
+        if self.folder is None or self.folder.role != "inbox":
+            self.notify("Sprints go through the inbox. Press g to open it")
+            return
+        threads = self._targets() if self.marked else list(self.threads)
+        if not threads:
+            self.notify("Nothing to go through")
+            return
+        index = await self.app.push_screen_wait(
+            Pick(f"Sprint through {count(threads)}", [label for label, _ in LENGTHS])
+        )
+        if index is not None:
+            self.marked.clear()
+            await self.app.push_screen(SprintScreen(self, threads, LENGTHS[index][1]))
 
     # --- writing ---
 
@@ -364,7 +574,8 @@ class MailScreen(Screen):
     # --- navigation ---
 
     def _reset_list(self) -> None:
-        self.messages = []
+        self.messages, self.returned = [], []
+        self.marked.clear()
         self.options.highlighted = None
         self._load()
 

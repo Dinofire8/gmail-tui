@@ -244,6 +244,18 @@ async def test_failed_move_comes_back(everything):
     assert shown(screen) == "b3 a3 b2 a2 b1 a1"
 
 
+async def test_failed_move_that_comes_back_isnt_new_mail(everything, monkeypatch):
+    monkeypatch.setattr("gmail_tui.tui.changes.HOLD_SECONDS", 60)
+    app = everything.app
+    await keys(everything, "e", "escape", "0")
+    assert shown(app.screen) == "a3 b2 a2 b1 a1"
+    app.servers[BO].move = lambda *args: (_ for _ in ()).throw(MailError("no"))
+    app.changes.flush()
+    await settle(everything)
+    assert shown(app.screen) == "b3 a3 b2 a2 b1 a1"
+    assert not any(n.title == "New mail" for n in app._notifications)
+
+
 async def test_one_failing_account_doesnt_stop_the_other(home):
     app = home.app
     app.servers[ANN].error = OSError("down")

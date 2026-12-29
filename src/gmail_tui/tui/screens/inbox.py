@@ -218,6 +218,7 @@ class MailScreen(SwitchActions, CalendarActions, LaterActions, ReaderScreen):
         back = self._places(change.function.__self__, {(folder, uid) for uid in uids})
         if back & self.moved:
             self.moved -= back
+            self.loaded = False  # so what comes back isn't announced as new mail
             self._load(quiet=True)
 
     def _same_account(self, thread: Thread) -> list[Summary]:

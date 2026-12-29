@@ -50,6 +50,9 @@ DEFAULT_CONFIG = {
         "reminders": True,
         "remind_minutes": 10,
     },
+    "assistant": {
+        "allowed": False,  # whether Claude Code may be opened with your mail
+    },
     "downloads": "~/Downloads",
 }
 

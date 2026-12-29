@@ -74,24 +74,40 @@ class InboxMail:
             if validity != self.validity:
                 self.validity, self.known = validity, {}
             uids = [u for u in self._find(conn, "UID", f"{after + 1}:*", "UNDELETED") if u > after]
-            chosen = uids[-newest:] if newest else uids
-            flags = self._flags(conn, chosen)
-            missing = [u for u in chosen if u not in self.known]
-            extra = " X-GM-THRID" if self.client._gmail else ""
-            for start in range(0, len(missing), PAGE):
-                data = self.client._ok(conn.uid(
-                    "FETCH", uid_set(missing[start:start + PAGE]), f"(UID FLAGS INTERNALDATE{extra} {FIELDS})",
-                ))
-                for row in parse_fetch(data):
-                    item = self._item(*row)
-                    self.known[item.uid] = item
-            for uid, now in flags.items():
-                if uid in self.known:
-                    self.known[uid].summary.unread = "\\seen" not in now
-                    self.known[uid].summary.starred = "\\flagged" in now
-            return [self.known[u] for u in chosen if u in self.known and u in flags], len(uids)
+            return self._load(conn, uids[-newest:] if newest else uids), len(uids)
 
         return self.client._run(action)
+
+    def pick(self, uids: list[int], validity: str) -> list[Item]:
+        """These messages, without the ones that have left the inbox."""
+        inbox = self.client.folder("inbox").name
+
+        def action(conn):
+            now = self._open(conn, inbox)
+            if now != validity:
+                raise MailError("The inbox changed on the server. List the mail again.")
+            if now != self.validity:
+                self.validity, self.known = now, {}
+            return self._load(conn, uids)
+
+        return self.client._run(action)
+
+    def _load(self, conn, chosen: list[int]) -> list[Item]:
+        flags = self._flags(conn, chosen)
+        missing = [u for u in chosen if u not in self.known]
+        extra = " X-GM-THRID" if self.client._gmail else ""
+        for start in range(0, len(missing), PAGE):
+            data = self.client._ok(conn.uid(
+                "FETCH", uid_set(missing[start:start + PAGE]), f"(UID FLAGS INTERNALDATE{extra} {FIELDS})",
+            ))
+            for row in parse_fetch(data):
+                item = self._item(*row)
+                self.known[item.uid] = item
+        for uid, now in flags.items():
+            if uid in self.known:
+                self.known[uid].summary.unread = "\\seen" not in now
+                self.known[uid].summary.starred = "\\flagged" in now
+        return [self.known[u] for u in chosen if u in self.known and u in flags]
 
     def newest_uid(self) -> int:
         inbox = self.client.folder("inbox").name

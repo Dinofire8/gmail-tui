@@ -14,7 +14,23 @@ def main() -> None:
     parser.add_argument(
         "--demo", action="store_true", help="try the app with a made-up mailbox, without an account"
     )
+    parser.add_argument(
+        "--mcp", action="store_true",
+        help="let an assistant such as Claude Code use your mail (it starts this itself)",
+    )
+    parser.add_argument(
+        "--mcp-setup", action="store_true", help="add the mail tools and skill to Claude Code, then exit"
+    )
     args = parser.parse_args()
+    if args.mcp:
+        from gmail_tui.assistant import server
+
+        server.run(demo=args.demo)
+        return
+    if args.mcp_setup:
+        from gmail_tui.assistant import launch
+
+        raise SystemExit(launch.setup())
     if args.demo:
         from gmail_tui.demo import run
 

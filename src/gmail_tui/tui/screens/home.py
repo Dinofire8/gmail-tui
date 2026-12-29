@@ -34,6 +34,7 @@ class HomeScreen(SwitchActions, Screen):
         ("grave_accent", "switch", "Switch account"),
         ("A", "open('autopilot')", "Autopilot"),
         ("B", "open('edition')", "Daily Edition"),
+        ("C", "app.ask_claude", "Ask Claude"),
         ("q", "app.quit", "Quit"),
     ]
 

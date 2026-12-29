@@ -126,6 +126,7 @@ class MailScreen(SwitchActions, CalendarActions, LaterActions, ReaderScreen):
         ("grave_accent", "switch", "Switch account"),
         ("A", "app.autopilot", "Autopilot"),
         ("B", "app.edition", "Daily Edition"),
+        ("C", "app.ask_claude", "Ask Claude"),
         Binding("j", "step(1)", "Down", show=False),
         Binding("k", "step(-1)", "Up", show=False),
     ]

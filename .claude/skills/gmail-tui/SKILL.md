@@ -1,0 +1,1 @@
+../../../src/gmail_tui/assistant/SKILL.md

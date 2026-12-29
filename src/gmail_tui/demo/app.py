@@ -65,7 +65,25 @@ def prepare() -> None:
         book.add(item)
 
 
+def make_mailbox(email: str) -> Mailbox:
+    now = datetime.now().replace(microsecond=0)
+    mail, coming = [], []
+    if email == MAIN.email:
+        mail, coming = letters.current(now) + letters.history(now), letters.arrivals()
+    elif email == SIDE.email:
+        mail = letters.side_job(now)
+    return Mailbox(email, mail, coming)
+
+
+def clients() -> dict[str, DemoClient]:
+    """The made-up accounts without the app, for an assistant to try."""
+    prepare()
+    return {a.email: DemoClient(a, make_mailbox(a.email)) for a in (MAIN, SIDE)}
+
+
 class DemoApp(GmailApp):
+    is_demo = True
+
     def __init__(self, opened: list[str] | None = None) -> None:
         prepare()
         super().__init__()
@@ -76,13 +94,7 @@ class DemoApp(GmailApp):
 
     def make_client(self, account: Account, secret: str | None = None) -> CachedClient:
         if account.email not in self.mailboxes:
-            now = datetime.now().replace(microsecond=0)
-            mail, coming = [], []
-            if account.email == MAIN.email:
-                mail, coming = letters.current(now) + letters.history(now), letters.arrivals()
-            elif account.email == SIDE.email:
-                mail = letters.side_job(now)
-            self.mailboxes[account.email] = Mailbox(account.email, mail, coming)
+            self.mailboxes[account.email] = make_mailbox(account.email)
         client = DemoClient(account, self.mailboxes[account.email])
         return CachedClient(client, self._mail_store(account), self.cfg["offline"]["fetch_ahead"])
 

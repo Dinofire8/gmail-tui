@@ -17,6 +17,8 @@ uv run gmail-tui
 
 To get a `gmail-tui` command you can run from anywhere, use `uv tool install .`
 
+To look around first, run `uv run gmail-tui --demo`. It opens a made-up mailbox with a year of mail, needs no account, and forgets everything when you quit. It never uses the network, your keyring or your settings, and messages you send only land in its own Sent folder.
+
 ## Signing in
 
 Your normal password won't work. Both providers want an app password instead: a separate code that works for one app and can be cancelled at any time. The login screen shows these same steps, with buttons that open the right pages.
@@ -97,7 +99,8 @@ A "Sign in with Google" button will then appear on the login screen. While the G
 | `Ctrl+Z` | Take back a message that's about to be sent |
 | `Ctrl+S` | Send, while composing |
 | `Ctrl+L` | Send later, while composing |
-| `?` | Show all keys |
+| `Ctrl+P` | Find any action, folder, account or color scheme by name |
+| `?` | Show all keys, and change them |
 | `Ctrl+Q` | Quit |
 
 In Gmail, search accepts the same operators as the website, such as `from:sam has:attachment`. In Yahoo it's a plain text search.
@@ -213,6 +216,7 @@ Copying needs a terminal that lets programs use the clipboard.
 Choose Settings on the home screen to change:
 
 - the color scheme, from a list or with your own colors
+- desktop notifications for new mail, and quiet hours
 - how many messages load at a time, and how often the inbox refreshes
 - whether opening a message marks it as read
 - where attachments are saved
@@ -222,6 +226,25 @@ Choose Settings on the home screen to change:
 - your name and signature, for the current account
 
 Settings are stored in `~/.config/gmail-tui/config.json`, which you can also edit by hand. `gmail-tui --init-config` creates it with the defaults.
+
+## Making it yours
+
+**Commands.** `Ctrl+P` lists everything the current screen can do, with its key, and takes you to any other screen. Type a few letters of what you want. Folders, accounts and color schemes show up once you type.
+
+**Keys.** `?` shows every key. Press `e` on one to change it, or edit `config.json`. The names are the ones in the right column of that list:
+
+```json
+"keys": {
+  "mail.archive": "y",
+  "mail.refresh": "ctrl+r,f6"
+}
+```
+
+If a key is used twice, or a name or key doesn't exist, gmail-tui says so when it starts.
+
+**Notifications.** Settings can turn on desktop notifications for new mail, with the sender only or with the subject too. They need `notify-send`. Mail that arrives together makes one notification. There are none during quiet hours, or while you're looking at gmail-tui if your terminal reports that. New mail is only noticed while gmail-tui is running.
+
+**Omarchy.** On [Omarchy](https://omarchy.org), the color scheme "Follow Omarchy" uses the colors of your system theme and changes along with it.
 
 ## Limitations
 

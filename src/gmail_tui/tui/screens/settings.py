@@ -10,6 +10,7 @@ from textual.widgets import Footer, Header, Input, Label, Select, Static, Switch
 
 from gmail_tui import accounts
 from gmail_tui.config import CONFIG_PATH, CUSTOM, save_config, valid_color
+from gmail_tui.tui.offline import OfflineSettings
 from gmail_tui.tui.screens.dialogs import Confirm
 
 COLORS = {
@@ -82,6 +83,7 @@ class SettingsScreen(Screen):
             with Horizontal(classes="field"):
                 yield Label("Save attachments in")
                 yield Input(cfg["downloads"], id="downloads")
+            yield OfflineSettings(cfg["offline"])
             if account:
                 yield Static(f"Account: {account.email}", classes="section", markup=False)
                 with Horizontal(classes="field"):
@@ -106,6 +108,7 @@ class SettingsScreen(Screen):
         for key in ("max_results", "refresh_seconds"):
             cfg["inbox"][key] = self.query_one(f"#{key}", Select).value
         cfg["inbox"]["mark_read_on_open"] = self.query_one("#mark_read_on_open", Switch).value
+        cfg["offline"] = self.query_one(OfflineSettings).values()
         cfg["downloads"] = self.query_one("#downloads", Input).value.strip()
         if not self.app.account:
             return cfg, "", ""
@@ -150,6 +153,7 @@ class SettingsScreen(Screen):
             self.notify(f"Couldn't save: {error}", severity="error", markup=False)
             return
         self.app.cfg = cfg
+        self.app.apply_offline()
         self.app.notify(f"Saved to {CONFIG_PATH}", markup=False)
         self.dismiss()
 

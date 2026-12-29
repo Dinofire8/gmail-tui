@@ -23,6 +23,7 @@ class HomeScreen(Screen):
         ("3", "open('compose')", "Compose"),
         ("4", "open('accounts')", "Accounts"),
         ("5", "open('settings')", "Settings"),
+        ("ctrl+f", "open('search')", "Search saved mail"),
         ("q", "app.quit", "Quit"),
     ]
 
@@ -57,6 +58,7 @@ class HomeScreen(Screen):
         from gmail_tui.tui.screens.compose import ComposeScreen
         from gmail_tui.tui.screens.inbox import MailScreen
         from gmail_tui.tui.screens.login import LoginScreen
+        from gmail_tui.tui.screens.search import SearchScreen
         from gmail_tui.tui.screens.settings import SettingsScreen
 
         if target == "quit":
@@ -67,6 +69,8 @@ class HomeScreen(Screen):
             self.app.push_screen(SettingsScreen())
         elif self.app.account is None:
             self.app.push_screen(LoginScreen())
+        elif target == "search":
+            self.app.push_screen(SearchScreen())
         elif target == "compose":
             self.app.push_screen(ComposeScreen())
         else:

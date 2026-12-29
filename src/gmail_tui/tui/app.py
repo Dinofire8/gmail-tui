@@ -7,10 +7,11 @@ from textual.binding import Binding
 from textual.color import Color
 from textual.theme import Theme
 
-from gmail_tui import accounts
+from gmail_tui import accounts, search, store
 from gmail_tui.accounts import Account
 from gmail_tui.client import MailClient
 from gmail_tui.config import CUSTOM, DEFAULT_CONFIG, load_config
+from gmail_tui.offline import CachedClient
 from gmail_tui.tui.screens.compose import ComposeScreen
 from gmail_tui.tui.screens.dialogs import Confirm
 from gmail_tui.tui.screens.home import HomeScreen
@@ -60,6 +61,7 @@ class GmailApp(App):
         self.apply_colors(self.cfg["color_scheme"], self.cfg["theme"])
         if self.config_warning:
             self.notify(self.config_warning, severity="warning", timeout=10, markup=False)
+        self.apply_offline()
         saved = accounts.load_accounts()
         if saved:
             self.use_account(saved[0])
@@ -68,7 +70,29 @@ class GmailApp(App):
             self.push_screen(LoginScreen())
 
     def make_client(self, account: Account, secret: str | None = None) -> MailClient:
-        return MailClient(account, secret)
+        return CachedClient(
+            MailClient(account, secret), self._mail_store(account), self.cfg["offline"]["fetch_ahead"]
+        )
+
+    def _mail_store(self, account: Account) -> store.Store:
+        options = self.cfg["offline"]
+        if options["save_mail"]:
+            return store.open_store(account.email, options["max_mb"])
+        return store.no_store()
+
+    def apply_offline(self) -> None:
+        """Follow the settings for saved mail. Turning it off deletes what was saved."""
+        if not self.cfg["offline"]["save_mail"]:
+            store.delete_all()
+        if isinstance(self.client, CachedClient):
+            self.client.store = self._mail_store(self.account)
+            self.client.fetch_ahead = self.cfg["offline"]["fetch_ahead"]
+
+    def clear_saved_mail(self) -> None:
+        store.delete_all()
+        for account in accounts.load_accounts():
+            search.forget(account.email, recent_only=True)
+        self.apply_offline()
 
     def use_account(self, account: Account | None, client: MailClient | None = None) -> None:
         self.account = account

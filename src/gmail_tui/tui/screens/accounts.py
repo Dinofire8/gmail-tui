@@ -4,7 +4,7 @@ from textual.content import Content
 from textual.screen import Screen
 from textual.widgets import Footer, Header, OptionList, Static
 
-from gmail_tui import accounts, auth
+from gmail_tui import accounts, auth, search, store
 from gmail_tui.tui.screens.dialogs import Confirm
 from gmail_tui.tui.screens.login import LoginScreen
 from gmail_tui.tui.tasks import in_thread
@@ -69,6 +69,8 @@ class AccountsScreen(Screen):
             self.notify(str(error), severity="error", markup=False)
             return
         accounts.remove_account(account.email)
+        store.delete_store(account.email)
+        search.forget(account.email)
         if account == self.app.account:
             left = accounts.load_accounts()
             self.app.use_account(left[0] if left else None)

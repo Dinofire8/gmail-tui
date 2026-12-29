@@ -13,13 +13,17 @@ from gmail_tui.accounts import Account
 from gmail_tui.client import MailClient
 from gmail_tui.config import CUSTOM, DEFAULT_CONFIG, load_config
 from gmail_tui.offline import CachedClient
+from gmail_tui.tui import keys
 from gmail_tui.tui.mail_watch import MailWatch
+from gmail_tui.tui.palette import Commands
+from gmail_tui.tui.screens.cheatsheet import CheatSheetScreen
 from gmail_tui.tui.screens.choice import Choice
 from gmail_tui.tui.screens.compose import ComposeScreen
 from gmail_tui.tui.screens.dialogs import Confirm
 from gmail_tui.tui.screens.home import HomeScreen
 from gmail_tui.tui.screens.login import LoginScreen
 from gmail_tui.tui.screens.saved import DraftsScreen, OutboxScreen
+from gmail_tui.tui.screens.welcome import WelcomeScreen
 from gmail_tui.tui.sending import Sender, quit_question
 from gmail_tui.tui.tasks import in_thread
 
@@ -49,9 +53,13 @@ class GmailApp(App):
     BINDINGS = [
         Binding("ctrl+q", "quit", "Quit", show=False),
         Binding("ctrl+z", "undo_send", "Undo send", show=False),
+        Binding("ctrl+p", "command_palette", "Commands", show=False, priority=True),
+        Binding("question_mark", "cheat_sheet", "All keys", show=False),
     ]
+    COMMANDS = {Commands}
 
     def __init__(self) -> None:
+        keys.name_all(type(self))
         super().__init__()
         self.cfg, self.config_warning = load_config()
         self.account: Account | None = None
@@ -87,6 +95,7 @@ class GmailApp(App):
         self.apply_colors(self.cfg["color_scheme"], self.cfg["theme"])
         if self.config_warning:
             self.notify(self.config_warning, severity="warning", timeout=10, markup=False)
+        self.apply_keys()
         self.apply_offline()
         saved = accounts.load_accounts()
         if saved:
@@ -137,6 +146,24 @@ class GmailApp(App):
             if self.account == account:
                 known = dict.fromkeys(people.suggestions(everyone))
                 self.known_addresses = known | self.known_addresses
+
+    def apply_keys(self) -> None:
+        if wrong := keys.problems(self, self.cfg["keys"]):
+            self.notify(
+                "\n".join(f"• {line}" for line in wrong), title="Check the keys in config.json",
+                severity="warning", timeout=15, markup=False,
+            )
+        self.set_keymap(self.cfg["keys"])
+
+    def action_cheat_sheet(self) -> None:
+        self.push_screen(CheatSheetScreen(keys.screen_section(self.screen)))
+
+    def action_welcome(self) -> None:
+        self.push_screen(WelcomeScreen())
+
+    def action_command_palette(self) -> None:
+        if not isinstance(self.screen, ModalScreen):  # a question comes first
+            super().action_command_palette()
 
     def action_drafts(self) -> None:
         self.push_screen(DraftsScreen())

@@ -9,11 +9,13 @@ from gmail_tui.auth import AuthError
 from gmail_tui.client import Folder, MailError
 from gmail_tui.models import Attachment, Email, Summary
 from gmail_tui.tui.app import GmailApp
+from gmail_tui.tui.screens.cheatsheet import CheatSheetScreen
 from gmail_tui.tui.screens.compose import ComposeScreen
 from gmail_tui.tui.screens.home import HomeScreen
 from gmail_tui.tui.screens.inbox import MailScreen
 from gmail_tui.tui.screens.login import LoginScreen
 from gmail_tui.tui.screens.settings import SettingsScreen
+from gmail_tui.tui.screens.welcome import WelcomeScreen
 
 
 class FakeClient:
@@ -101,6 +103,9 @@ async def test_first_run_login():
         assert accounts.load_accounts() == []
         password.value = "abcd efgh"
         await pilot.press("enter")
+        await settle(pilot)
+        assert isinstance(app.screen, WelcomeScreen)
+        await pilot.press("escape")
         await settle(pilot)
         assert isinstance(app.screen, HomeScreen)
     assert accounts.load_accounts() == [Account("me@yahoo.com", "yahoo")]
@@ -222,7 +227,7 @@ async def test_quit_keeps_the_message_being_written(inbox):
     app = inbox.app
     await inbox.press("question_mark")
     await settle(inbox)
-    assert app.screen.query("HelpPanel")
+    assert isinstance(app.screen, CheatSheetScreen)
     await inbox.press("question_mark", "c")
     await settle(inbox)
     await inbox.press("x", "ctrl+q")

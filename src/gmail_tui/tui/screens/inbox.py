@@ -296,10 +296,7 @@ class MailScreen(Screen):
             self.app.pop_screen()
 
     def action_toggle_keys(self) -> None:
-        if self.query("HelpPanel"):
-            self.app.action_hide_help_panel()
-        else:
-            self.app.action_show_help_panel()
+        self.app.action_cheat_sheet()
 
     def action_step(self, step: int) -> None:
         if self.focused is self.reader:

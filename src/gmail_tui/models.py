@@ -212,7 +212,7 @@ class Summary:
     unread: bool = False
     starred: bool = False
     list_unsubscribe: str = ""
-    bulk: bool = False
+    bulk: bool = False  # sent by a list or a machine
 
     @classmethod
     def from_headers(
@@ -236,6 +236,8 @@ class Summary:
             bulk=bool(
                 msg.get("List-Unsubscribe") or msg.get("List-Id")
                 or _header(msg, "Precedence").lower() in ("bulk", "list", "junk")
+                # Not "auto-replied": an out-of-office answer still comes from a person.
+                or _header(msg, "Auto-Submitted").lower().startswith("auto-generated")
             ),
         )
 

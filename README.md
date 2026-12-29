@@ -86,6 +86,12 @@ A "Sign in with Google" button will then appear on the login screen. While the G
 | `i` | Calendar |
 | `E` | Make an event from the open message |
 | `I` | Answer the invitation in the open message |
+| `Space` | Mark conversations, then archive, trash, star, snooze or read them together |
+| `U` | Undo the last archive, trash or snooze |
+| `T` | Sprint through the inbox |
+| `z` / `Z` | Snooze / show what's snoozed |
+| `w` / `W` | Remind me if there's no reply / show who I'm waiting on |
+| `L` | Group the inbox into lanes |
 | `Ctrl+R` | Refresh |
 | `D` / `O` | Drafts / outbox |
 | `Ctrl+Z` | Take back a message that's about to be sent |
@@ -166,6 +172,20 @@ Events are kept in `~/.config/gmail-tui/calendar.ics`, a standard iCalendar file
 To see your Google or Yahoo calendar, press `s` and add its private iCal address. It's read-only. Anyone who has that address can read the calendar, so it's kept where your app passwords are, and only `https` works.
 
 When a message has an invitation, press `I` to accept, decline or answer maybe. Accepting adds it to your calendar here. Your answer is emailed to the organizer unless you turn that off, and nothing is sent until you choose.
+
+## Getting through the inbox
+
+**Sprint** (`T`) shows one conversation at a time, with an optional timer. Press `e` to archive, `d` to trash, `s` to star, `z` to snooze, `r` to put it aside for a reply, `Space` to skip and `o` to read all of it. `u` takes back up to 20 decisions, one by one. Archiving, trashing and starring are held until you're 20 cards further or leave the sprint, and quitting waits for them. The summary shows your pace and how many days in a row you've done this. A sprint doesn't mark mail as read.
+
+**Undo** (`U`) in the list works for 6 seconds after you archive or trash something. The change isn't sent until then. Later than that, move it back from Trash or the archive in your provider's own app.
+
+**Snooze** (`z`) hides a conversation until a time you pick or type, such as `tonight`, `fri 3pm`, `2h` or `jan 5`. It then returns to the top of the inbox, or earlier if a new message arrives. Snoozing works in this app only: the mail stays in your inbox on your phone and on the website.
+
+**Waiting on** (`w`, `W`) reminds you when a conversation, sent or received, has had no reply by a certain time. The list also has the conversations you put aside in a sprint. A reply from either side settles them. Reminders appear while the mail list is open.
+
+**Lanes** (`L`) split the inbox into People, Newsletters and Notifications, going by the headers and the sender's address. Nothing is moved.
+
+Snoozes and reminders are stored in `~/.config/gmail-tui/later.json`, including the names and subjects, and are readable only by you.
 
 ## Settings
 

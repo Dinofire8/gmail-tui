@@ -19,7 +19,10 @@ from gmail_tui.models import Email, Summary, parse_sender
 
 TIMEOUT = 30
 MAX_THREAD_MESSAGES = 20
-HEADERS = "FROM TO SUBJECT DATE MESSAGE-ID REFERENCES IN-REPLY-TO LIST-UNSUBSCRIBE LIST-ID PRECEDENCE"
+HEADERS = (
+    "FROM TO SUBJECT DATE MESSAGE-ID REFERENCES IN-REPLY-TO"
+    " LIST-UNSUBSCRIBE LIST-ID PRECEDENCE AUTO-SUBMITTED"
+)
 CONNECTION_ERRORS = (imaplib.IMAP4.abort, OSError)
 
 ROLES = {
@@ -288,12 +291,38 @@ class MailClient:
                 fetch = conn.fetch
             if not target:
                 return [], False
-            extra = " X-GM-THRID" if self._gmail else ""
-            data = self._ok(fetch(
-                target,
-                f"(UID FLAGS INTERNALDATE{extra} BODY.PEEK[HEADER.FIELDS ({HEADERS})])",
-            ))
-            return [self._summary(*row) for row in parse_fetch(data)], more
+            return self._summaries(fetch, target), more
+
+        return self._run(action)
+
+    def _summaries(self, fetch: Callable, target: str) -> list[Summary]:
+        extra = " X-GM-THRID" if self._gmail else ""
+        data = self._ok(fetch(
+            target, f"(UID FLAGS INTERNALDATE{extra} BODY.PEEK[HEADER.FIELDS ({HEADERS})])",
+        ))
+        return [self._summary(*row) for row in parse_fetch(data)]
+
+    def find_thread(self, folder: str, thread_key: str) -> list[Summary]:
+        """The messages of a conversation in a folder, found by its key alone."""
+        by_id = thread_key.startswith("<") and thread_key.isascii()
+        if not (by_id or thread_key.isdigit()):
+            return []
+
+        def action(conn):
+            self._select(conn, folder)
+            conn.noop()  # hear about new mail without losing track of the folder's UIDs
+            if self._gmail and not by_id:
+                criteria = ["X-GM-THRID", thread_key]
+            else:
+                criteria = ["OR", "OR"]
+                for header in ("Message-ID", "References", "In-Reply-To"):
+                    criteria += ["HEADER", header, quote(thread_key)]
+            data = self._ok(conn.uid("SEARCH", *criteria))
+            uids = [int(uid) for uid in (data[0] or b"").split()]
+            if not uids:
+                return []
+            found = self._summaries(lambda *a: conn.uid("FETCH", *a), uid_set(uids))
+            return [m for m in found if m.thread_key == thread_key]
 
         return self._run(action)
 

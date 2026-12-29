@@ -39,6 +39,10 @@ DEFAULT_CONFIG = {
         "fetch_ahead": True,
         "max_mb": 200,
     },
+    "notifications": {
+        "desktop": "off",  # or "sender" or "subject"
+        "quiet_hours": "22:00-07:00",
+    },
     "downloads": "~/Downloads",
 }
 

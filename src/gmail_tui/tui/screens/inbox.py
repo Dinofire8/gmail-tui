@@ -192,6 +192,8 @@ class MailScreen(Screen):
             self.loading_list = False
         found = [m for m in found if (self.folder.name, m.uid) not in self.moved]
         known = {m.uid for m in self.messages}
+        if self.folder.role == "inbox" and not (more or self.query_text):
+            self.app.mail_watch.look(self.client.account.email, found)
         if quiet and self.folder.role == "inbox":
             new = [m for m in found if m.unread and m.uid > max(known, default=0)]
             if new:

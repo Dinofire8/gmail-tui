@@ -3,7 +3,7 @@ import pytest
 from keyring.backend import KeyringBackend
 from keyring.errors import PasswordDeleteError
 
-from gmail_tui import config
+from gmail_tui import config, desktop, omarchy
 
 
 class MemoryKeyring(KeyringBackend):
@@ -32,6 +32,10 @@ def isolated(tmp_path):
     monkeypatch.setattr(config, "CONFIG_DIR", tmp_path / "config")
     monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config" / "config.json")
     monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url))
+    # No desktop notifications, and no look at the real system theme.
+    monkeypatch.setattr(desktop, "available", lambda: False)
+    monkeypatch.setattr(desktop, "send", lambda title, body: None)
+    monkeypatch.setattr(omarchy, "folders", lambda: [tmp_path / "omarchy" / "current"])
     opened = []
     previous = keyring.get_keyring()
     keyring.set_keyring(MemoryKeyring())

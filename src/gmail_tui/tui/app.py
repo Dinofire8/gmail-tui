@@ -8,11 +8,12 @@ from textual.color import Color
 from textual.screen import ModalScreen
 from textual.theme import Theme
 
-from gmail_tui import accounts, people, search, store
+from gmail_tui import accounts, omarchy, people, search, store
 from gmail_tui.accounts import Account
 from gmail_tui.client import MailClient
 from gmail_tui.config import CUSTOM, DEFAULT_CONFIG, load_config
 from gmail_tui.offline import CachedClient
+from gmail_tui.tui.mail_watch import MailWatch
 from gmail_tui.tui.screens.choice import Choice
 from gmail_tui.tui.screens.compose import ComposeScreen
 from gmail_tui.tui.screens.dialogs import Confirm
@@ -34,6 +35,9 @@ def make_theme(name: str, colors: dict) -> Theme:
         panel=colors["surface"],
         foreground=colors["text"],
         dark=Color.parse(colors["background"]).brightness < 0.5,
+        error=colors.get("error"),
+        warning=colors.get("warning"),
+        success=colors.get("success"),
         variables={"text-muted": colors["text_muted"], "border": colors["border"]},
     )
 
@@ -55,16 +59,29 @@ class GmailApp(App):
         self.known_addresses: dict[str, None] = {}
         self.pending = 0  # changes still on their way to the server
         self.sender = Sender(self)
+        self.mail_watch = MailWatch(self)
+        self.omarchy_stamp: tuple | None = None
         self.register_theme(make_theme("purple", DEFAULT_CONFIG["theme"]))
 
     def apply_colors(self, scheme: str, colors: dict) -> None:
-        if scheme == CUSTOM:
+        if scheme == omarchy.OMARCHY:
+            self.omarchy_stamp = omarchy.stamp()
+            colors = omarchy.load()
+        if scheme in (CUSTOM, omarchy.OMARCHY) and colors:
             # Re-registering doesn't restyle an active theme, so alternate names.
-            name = "custom-b" if self.theme == "custom-a" else "custom-a"
+            name = f"{scheme}-b" if self.theme == f"{scheme}-a" else f"{scheme}-a"
             self.register_theme(make_theme(name, colors))
             self.theme = name
         else:
             self.theme = scheme if scheme in self.available_themes else "purple"
+
+    def _follow_omarchy(self) -> None:
+        if not self.theme.startswith("omarchy-"):
+            return
+        stamp = omarchy.stamp()
+        # While Omarchy is switching there may be no theme for a moment.
+        if stamp and stamp != self.omarchy_stamp and omarchy.load():
+            self.apply_colors(omarchy.OMARCHY, {})
 
     def on_mount(self) -> None:
         self.apply_colors(self.cfg["color_scheme"], self.cfg["theme"])
@@ -78,6 +95,8 @@ class GmailApp(App):
         if not saved:
             self.push_screen(LoginScreen())
         self.sender.start()
+        self.mail_watch.start()
+        self.set_interval(2, self._follow_omarchy)
 
     def make_client(self, account: Account, secret: str | None = None) -> MailClient:
         return CachedClient(

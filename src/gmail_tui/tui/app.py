@@ -14,6 +14,7 @@ from gmail_tui.client import MailClient
 from gmail_tui.config import CUSTOM, DEFAULT_CONFIG, load_config
 from gmail_tui.offline import CachedClient
 from gmail_tui.tui.screens.choice import Choice
+from gmail_tui.tui.calendar_watch import CalendarWatch
 from gmail_tui.tui.screens.compose import ComposeScreen
 from gmail_tui.tui.screens.dialogs import Confirm
 from gmail_tui.tui.screens.home import HomeScreen
@@ -40,7 +41,7 @@ def make_theme(name: str, colors: dict) -> Theme:
 
 class GmailApp(App):
     TITLE = "Gmail TUI"
-    CSS_PATH = Path(__file__).parent / "app.tcss"
+    CSS_PATH = [Path(__file__).parent / name for name in ("app.tcss", "calendar.tcss")]
     HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (100, "-wide")]
     BINDINGS = [
         Binding("ctrl+q", "quit", "Quit", show=False),
@@ -55,6 +56,7 @@ class GmailApp(App):
         self.known_addresses: dict[str, None] = {}
         self.pending = 0  # changes still on their way to the server
         self.sender = Sender(self)
+        self.calendar_watch = CalendarWatch(self)
         self.register_theme(make_theme("purple", DEFAULT_CONFIG["theme"]))
 
     def apply_colors(self, scheme: str, colors: dict) -> None:
@@ -75,6 +77,7 @@ class GmailApp(App):
         if saved:
             self.use_account(saved[0])
         self.push_screen(HomeScreen())
+        self.calendar_watch.start()
         if not saved:
             self.push_screen(LoginScreen())
         self.sender.start()

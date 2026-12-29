@@ -25,6 +25,7 @@ from gmail_tui.tui.screens.compose import ComposeScreen
 from gmail_tui.tui.screens.dialogs import Pick
 from gmail_tui.tui.screens.people import PeopleScreen, PersonCard
 from gmail_tui.tui.screens.unsubscribe import unsubscribe_from
+from gmail_tui.tui.screens.invite import CalendarActions, banner
 from gmail_tui.tui.tasks import in_thread
 
 
@@ -65,6 +66,7 @@ def render_thread(emails: list[Email], omitted: int) -> Text:
             if value:
                 text.append(f"{label}: ", "dim")
                 text.append(f"{value}\n")
+        text.append_text(banner(email))
         for item in email.attachments:
             text.append(f"📎 {item.filename} ({file_size(item)})\n", "italic")
         text.append("\n")
@@ -95,7 +97,7 @@ def save_attachment(item: Attachment, folder: Path) -> Path:
     raise OSError(f"Too many files named {name}")
 
 
-class MailScreen(Screen):
+class MailScreen(CalendarActions, Screen):
     BINDINGS = [
         ("question_mark", "toggle_keys", "All keys"),
         ("escape", "back", "Back"),
@@ -116,6 +118,9 @@ class MailScreen(Screen):
         ("P", "people", "People"),
         ("x", "unsubscribe", "Unsubscribe"),
         ("m", "more", "Load more"),
+        ("i", "calendar", "Calendar"),
+        ("E", "make_event", "Make event"),
+        ("I", "invite", "Invitation"),
         ("ctrl+r,f5", "refresh", "Refresh"),
         ("D", "app.drafts", "Drafts"),
         ("O", "app.outbox", "Outbox"),

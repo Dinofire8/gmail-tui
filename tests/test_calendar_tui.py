@@ -353,6 +353,7 @@ async def test_answering_sends_only_after_choosing(mail):
     await mail.click("#accept")
     await settle(mail)
     assert isinstance(app.screen, InviteCard) and saved(app) == []
+    assert app.focused.id == "accept"  # Enter tries again
     app.client.fail = None
     await mail.click("#maybe")
     await settle(mail)

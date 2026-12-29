@@ -64,5 +64,6 @@ def fill(text: str, account: Account, to: str, now: datetime | None = None) -> s
     if people and people[0][0] and "@" not in people[0][0]:
         known["fullname"] = people[0][0]
         # “Lee, Sam” puts the family name first.
-        known["name"] = people[0][0].rpartition(",")[2].split()[0]
+        first = people[0][0].rpartition(",")[2].split() or [people[0][0]]
+        known["name"] = first[0]
     return re.sub(r"\{(\w+)\}", lambda m: known.get(m[1].lower()) or m[0], text)

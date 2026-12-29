@@ -165,6 +165,7 @@ class InviteCard(ModalScreen[None]):
             self.notify(str(error) or type(error).__name__, severity="error", timeout=10, markup=False)
             self.working = False
             self.query_one("#invite-buttons").disabled = False
+            self.query_one(f"#{choice}").focus()
             return
         finally:
             app.pending -= 1

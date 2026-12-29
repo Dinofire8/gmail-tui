@@ -1,4 +1,5 @@
 from textual.app import ComposeResult
+from textual.binding import Binding
 from textual.containers import Vertical
 from textual.screen import Screen
 from textual.widgets import Footer, OptionList, Static
@@ -19,17 +20,20 @@ ASCII = """
 
 class HomeScreen(Screen):
     BINDINGS = [
-        ("1", "open('inbox')", "Inbox"),
-        ("2", "open('sent')", "Sent"),
-        ("3", "open('compose')", "Compose"),
-        ("4", "open('accounts')", "Accounts"),
-        ("5", "open('settings')", "Settings"),
-        ("D", "app.drafts", "Drafts"),
-        ("O", "app.outbox", "Outbox"),
-        ("6", "open('insights')", "Insights"),
+        # What's in the menu isn't repeated in the footer.
+        Binding("1", "open('inbox')", "Inbox", show=False),
+        Binding("2", "open('sent')", "Sent", show=False),
+        Binding("3", "open('compose')", "Compose", show=False),
+        Binding("4", "open('accounts')", "Accounts", show=False),
+        Binding("5", "open('settings')", "Settings", show=False),
+        Binding("D", "app.drafts", "Drafts", show=False),
+        Binding("O", "app.outbox", "Outbox", show=False),
+        Binding("6", "open('insights')", "Insights", show=False),
         ("ctrl+f", "open('search')", "Search saved mail"),
-        ("i", "open('calendar')", "Calendar"),
+        Binding("i", "open('calendar')", "Calendar", show=False),
         ("q", "app.quit", "Quit"),
+        Binding("j", "step(1)", "Down", show=False),
+        Binding("k", "step(-1)", "Up", show=False),
     ]
 
     def compose(self) -> ComposeResult:
@@ -54,6 +58,10 @@ class HomeScreen(Screen):
 
     def on_mount(self) -> None:
         self.query_one("#menu").focus()
+
+    def action_step(self, step: int) -> None:
+        menu = self.query_one("#menu", OptionList)
+        menu.action_cursor_down() if step > 0 else menu.action_cursor_up()
 
     def on_screen_resume(self) -> None:
         account = self.app.account

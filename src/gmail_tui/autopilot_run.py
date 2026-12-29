@@ -14,7 +14,8 @@ from gmail_tui.autopilot import (
 from gmail_tui.client import (
     HEADERS, Folder, MailClient, MailError, _uid, parse_fetch, quote, uid_set,
 )
-from gmail_tui.models import _header, display_name
+from gmail_tui.later import lasting_key, snoozed_now
+from gmail_tui.models import Thread, _header, display_name
 from gmail_tui.rule_text import write_rule
 
 BATCH = 50
@@ -181,11 +182,23 @@ class InboxMail:
                 item.message_id, list(dict.fromkeys(changed.get(uid, []))), inbox, "Inbox", uid, validity,
                 DONE if finished else UNSURE,
             )
+            if finished:
+                self._update_saved(rule, entry, target)
             if uid in moving:
                 entry.folder, entry.label = target.name, target.label
                 entry.uid, entry.validity = moved.get(uid, (0, ""))
             entries.append(entry)
         return entries, error
+
+    def _update_saved(self, rule: Rule, entry: Entry, target: Folder | None) -> None:
+        """Keep the copy of the mailbox on this computer in step."""
+        saved = getattr(self.client, "store", None)
+        if saved is None:
+            return
+        for name in entry.changed:
+            saved.set_flag(entry.folder, [entry.uid], "", FLAGS[name], True)
+        if target:
+            saved.remove(entry.folder, [entry.uid], "", rule.move == "trash")
 
     # --- undo ---
 
@@ -225,6 +238,12 @@ class InboxMail:
                 self._move_command(conn, str(uid), inbox)
 
         self.client._run(action)
+        saved = getattr(self.client, "store", None)
+        if saved is not None and entry.uid:
+            if entry.folder != inbox:
+                saved.remove(entry.folder, [entry.uid], "")
+            for name in entry.changed if entry.folder == inbox else []:
+                saved.set_flag(inbox, [entry.uid], "", FLAGS[name], False)
 
 
 # --- running rules ---
@@ -300,9 +319,10 @@ def run_rules(mail: InboxMail, now: float | None = None) -> Report:
         if first >= newest:
             return report
         items, _ = mail.read(after=first)
+        judged = max((i.uid for i in items), default=0)
+        items = _awake(items, snoozed_now(address))
         for rule in active:
             found = plan(rule, states[rule.id], items, left_alone, now).items
-            judged = max((i.uid for i in items), default=0)
             if not rule.on:
                 run = Run(rule.id, write_rule(rule), PRACTICE, int(now), [_entry(i) for i in found])
                 _finish(address, rule, run, judged)
@@ -319,6 +339,11 @@ def run_rules(mail: InboxMail, now: float | None = None) -> Report:
                 report.errors.append(error)
             items = _after(rule, items, run)
     return report
+
+
+def _awake(items: list[Item], hidden: set[str]) -> list[Item]:
+    """Without snoozed mail, which should still be there when its time comes."""
+    return [i for i in items if lasting_key(Thread(i.summary.thread_key, [i.summary])) not in hidden]
 
 
 def plan(rule: Rule, state: State, items: list[Item], left_alone: set[str], now: float) -> Plan:
@@ -360,16 +385,18 @@ def apply(
 
 def held_mail(mail: InboxMail, rule: Rule, now: float) -> Plan:
     """What a paused rule is waiting to do."""
-    book = autopilot.load(mail.client.account.email)
+    address = mail.client.account.email
+    book = autopilot.load(address)
     state = book.state(rule)
     items, _ = mail.read(after=state.start)
-    return plan(rule, state, items, set(book.left_alone), now)
+    return plan(rule, state, _awake(items, snoozed_now(address)), set(book.left_alone), now)
 
 
 def survey(mail: InboxMail, rule: Rule, newest: int, now: float) -> tuple[Plan, int, int]:
     """What a rule matches in the inbox as it is, how many were read, and how many there are."""
     items, total = mail.read(newest=newest)
-    return autopilot.plan(rule, items, now), len(items), total
+    awake = _awake(items, snoozed_now(mail.client.account.email))
+    return autopilot.plan(rule, awake, now), len(items), total
 
 
 def run_by_hand(mail: InboxMail, rule: Rule, items: list[Item], progress) -> tuple[Run, str]:

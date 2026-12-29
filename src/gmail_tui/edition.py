@@ -14,6 +14,7 @@ from datetime import date, datetime, timedelta
 from gmail_tui import insights, localdata, people
 from gmail_tui.client import MailClient, _uid, parse_fetch
 from gmail_tui.insights import DAY, Record, Scan, duration
+from gmail_tui.later import lasting_key, snoozed_now
 from gmail_tui.models import Summary, Thread, display_name, group_threads, parse_sender, split_addresses
 from gmail_tui.people import ROBOT, Person
 
@@ -403,7 +404,8 @@ def build(client: MailClient, now: float | None = None, progress: Callable[[str]
         *(Record.from_summary(m, sent.name, True) for m in written),
     ])
     everyone = people.collect(records, people.load_notes(account.email))
-    threads = group_threads(messages)
+    hidden = snoozed_now(account.email)
+    threads = [t for t in group_threads(messages) if lasting_key(t) not in hidden]
 
     progress("Choosing the lead story…")
     waiting = needs_you(threads, account.email, everyone, records, now)
@@ -432,5 +434,6 @@ def build(client: MailClient, now: float | None = None, progress: Callable[[str]
         _read(client, story, 110)
     for story in briefs:
         _read(client, story, 170)
-    save(account.email, edition)
+    if not getattr(client, "offline", False):  # made from saved mail, so try again next time
+        save(account.email, edition)
     return edition

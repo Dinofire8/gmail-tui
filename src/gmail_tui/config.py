@@ -29,10 +29,21 @@ DEFAULT_CONFIG = {
         "max_results": 50,
         "refresh_seconds": 120,
         "mark_read_on_open": True,
+        "lanes": False,
     },
     "compose": {
         "undo_seconds": 10,
         "markdown": False,
+    },
+    "offline": {
+        "save_mail": True,
+        "fetch_ahead": True,
+        "max_mb": 200,
+    },
+    "calendar": {
+        "week_starts_monday": True,
+        "reminders": True,
+        "remind_minutes": 10,
     },
     "downloads": "~/Downloads",
 }

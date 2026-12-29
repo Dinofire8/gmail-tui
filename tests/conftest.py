@@ -31,6 +31,7 @@ def isolated(tmp_path):
     monkeypatch = pytest.MonkeyPatch()
     monkeypatch.setattr(config, "CONFIG_DIR", tmp_path / "config")
     monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config" / "config.json")
+    monkeypatch.setattr("gmail_tui.tui.changes.HOLD_SECONDS", 0)  # send moves right away
     monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url))
     opened = []
     previous = keyring.get_keyring()

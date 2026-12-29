@@ -3,6 +3,7 @@
 A terminal mail client for Gmail and Yahoo, built with [Textual](https://textual.textualize.io).
 
 You can read and search mail, reply, forward, send attachments, archive, star, and switch between accounts. Drafts save themselves, and messages can be taken back or scheduled. It talks to both providers over IMAP and SMTP.
+You can read and search mail, reply, forward, send attachments, archive, star, and switch between accounts. There's a [calendar](#calendar) too. It talks to both providers over IMAP and SMTP.
 
 ## Install
 
@@ -75,12 +76,22 @@ A "Sign in with Google" button will then appear on the login screen. While the G
 | `u` | Mark read or unread |
 | `s` | Star |
 | `/` | Search |
+| `Ctrl+F` | Search saved mail as you type, also from the home screen |
 | `g` | Go to folder |
 | `l` | Open a link from the message |
 | `v` | Save an attachment |
 | `p` / `P` | Card for this person / everyone |
 | `x` | Unsubscribe |
 | `m` | Load older mail |
+| `i` | Calendar |
+| `E` | Make an event from the open message |
+| `I` | Answer the invitation in the open message |
+| `Space` | Mark conversations, then archive, trash, star, snooze or read them together |
+| `U` | Undo the last archive, trash or snooze |
+| `T` | Sprint through the inbox |
+| `z` / `Z` | Snooze / show what's snoozed |
+| `w` / `W` | Remind me if there's no reply / show who I'm waiting on |
+| `L` | Group the inbox into lanes |
 | `Ctrl+R` | Refresh |
 | `D` / `O` | Drafts / outbox |
 | `A` | Autopilot, your mail rules |
@@ -131,7 +142,7 @@ While you type, it shows how it understood the rule and which mail in your inbox
 
 **A new rule only practices.** It lists what it would have done and changes nothing until you switch it on with `o`. Changing what a rule does puts it back to practicing.
 
-Rules run only while gmail-tui is open, for the account you're using, on mail that arrives in the inbox after the rule is switched on. `r` runs one on mail that's already there, after showing how many messages it would touch. Rules never archive, trash or move starred mail or a conversation with a star in it, and never delete anything for good.
+Rules run only while gmail-tui is open, for the account you're using, on mail that arrives in the inbox after the rule is switched on. `r` runs one on mail that's already there, after showing how many messages it would touch. Rules never archive, trash or move starred mail or a conversation with a star in it, leave snoozed mail alone, and never delete anything for good.
 
 If a rule wants to touch more than 25 messages at once, it pauses and asks. You can change that number for each rule.
 
@@ -147,6 +158,86 @@ It's printed once a day and kept until the next one. `Ctrl+R` prints it again. I
 
 Rules, their activity and the last edition are kept in `~/.config/gmail-tui/insights`, unencrypted but readable only by you. Removing an account deletes them. They include senders, subjects and, for the front page, the first lines of some messages.
 
+## Offline mail and instant search
+
+gmail-tui saves the lists it loads and the messages you open, so folders open right away. When nothing else is going on, it also saves small unread messages from the inbox. Without a connection you can read what was saved. A bar at the top says so, and goes away once the connection is back. Changes such as archiving need a connection.
+
+`Ctrl+F` searches saved mail as you type. You can combine words with:
+
+| Filter | Finds |
+| --- | --- |
+| `from:sam` `to:ana` `subject:"team lunch"` | People and subjects |
+| `has:attachment` | Mail with attachments, once its text is saved |
+| `is:unread` `is:starred` | Unread or starred mail |
+| `in:sent` | One folder. Spam and Trash are only searched this way |
+| `after:last week` `before:jan 5` `on:monday` | Dates, also as `3 days ago` or `2026-01-05` |
+
+`after:` includes the day you name and `before:` doesn't. `Ctrl+G` searches the server too, and `Ctrl+S` keeps a search for later.
+
+Saved mail is in `~/.config/gmail-tui/cache`, unencrypted but readable only by you. Each account can use 200 MB before the messages opened longest ago are deleted. You can change that, delete the saved mail or turn saving off in Settings. Removing an account deletes its saved mail.
+
+## Calendar
+
+Press `i` on the home screen or in your mail. Busier days are darker, and the pane next to the month lists what's coming up.
+
+Press `n` and type an event the way you'd say it. You see what was understood before you save it:
+
+- `lunch with Sam fri 1pm for 90m at Luigi's`
+- `standup every weekday 9:30 until 3 mar`
+- `trip to Rome jan 12-14`
+
+| Key | Action |
+| --- | --- |
+| `h` `j` `k` `l` or arrows | Move by day or week |
+| `[` `]` | Move by month |
+| `t` / `g` | Go to today / to a date |
+| `Tab` | Switch between the month and the list |
+| `Enter` | Open |
+| `n` / `e` / `d` | Add / edit / delete an event |
+| `f` | Find free time in working hours |
+| `s` | Subscriptions |
+
+Events are kept in `~/.config/gmail-tui/calendar.ics`, a standard iCalendar file. They aren't uploaded anywhere. Reminders only appear while gmail-tui is running.
+
+To see your Google or Yahoo calendar, press `s` and add its private iCal address. It's read-only. Anyone who has that address can read the calendar, so it's kept where your app passwords are, and only `https` works.
+
+When a message has an invitation, press `I` to accept, decline or answer maybe. Accepting adds it to your calendar here. Your answer is emailed to the organizer unless you turn that off, and nothing is sent until you choose.
+
+## Getting through the inbox
+
+**Sprint** (`T`) shows one conversation at a time, with an optional timer. Press `e` to archive, `d` to trash, `s` to star, `z` to snooze, `r` to put it aside for a reply, `Space` to skip and `o` to read all of it. `u` takes back up to 20 decisions, one by one. Archiving, trashing and starring are held until you're 20 cards further or leave the sprint, and quitting waits for them. The summary shows your pace and how many days in a row you've done this. A sprint doesn't mark mail as read.
+
+**Undo** (`U`) in the list works for 6 seconds after you archive or trash something. The change isn't sent until then. Later than that, move it back from Trash or the archive in your provider's own app.
+
+**Snooze** (`z`) hides a conversation until a time you pick or type, such as `tonight`, `fri 3pm`, `2h` or `jan 5`. It then returns to the top of the inbox, or earlier if a new message arrives. Snoozing works in this app only: the mail stays in your inbox on your phone and on the website.
+
+**Waiting on** (`w`, `W`) reminds you when a conversation, sent or received, has had no reply by a certain time. The list also has the conversations you put aside in a sprint. A reply from either side settles them. Reminders appear while the mail list is open.
+
+**Lanes** (`L`) split the inbox into People, Newsletters and Notifications, going by the headers and the sender's address. Nothing is moved.
+
+Snoozes and reminders are stored in `~/.config/gmail-tui/later.json`, including the names and subjects, and are readable only by you.
+
+## Reading and safety
+
+| Key | Action |
+| --- | --- |
+| `n` / `N` | Older / newer message in the conversation |
+| `o` | Show or hide quoted text and signatures |
+| `1`-`9` | Open a link by its number |
+| `F` | Focus mode: just the message, at a comfortable width |
+| `Ctrl+G` | Find in the message |
+| `X` | X-ray: what the safety check found |
+| `y` | Copy a one-time code |
+| `S` | Save the message as `.eml` or Markdown |
+
+Links are numbered. Type a number to see where the link really goes, then press `Enter` to open it. Known tracking codes such as `utm_source` are removed first, except from signed links, which would break.
+
+The X-ray looks for forged senders, borrowed names, links that don't go where they say, risky attachments and pushy wording (in English only). The message shows a line about it only when something stands out. It can miss things, so finding nothing doesn't mean a message is safe.
+
+Images never load, so tracking images can't report that you opened a message. Many newsletter links still tell the sender when you click.
+
+Copying needs a terminal that lets programs use the clipboard.
+
 ## Settings
 
 Choose Settings on the home screen to change:
@@ -156,6 +247,8 @@ Choose Settings on the home screen to change:
 - whether opening a message marks it as read
 - where attachments are saved
 - how long you can take back a sent message, and whether to write in Markdown
+- whether mail is saved for offline reading, and how much space it can use
+- when the week starts, and when to remind you of events
 - your name and signature, for the current account
 
 Settings are stored in `~/.config/gmail-tui/config.json`, which you can also edit by hand. `gmail-tui --init-config` creates it with the defaults.
@@ -164,8 +257,8 @@ Settings are stored in `~/.config/gmail-tui/config.json`, which you can also edi
 
 - Drafts are kept on this computer. They don't appear in your provider's Drafts folder, or the other way around.
 - HTML mail is shown as text, without images.
-- Messages aren't cached, so you need a connection to read mail.
 - Insights counts a message as opened if it's marked as read, wherever that happened.
+- Without a connection you can only read mail that was saved earlier, and attachments over 10 MB aren't saved.
 
 ## Development
 

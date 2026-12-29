@@ -1,14 +1,18 @@
 import time
+from dataclasses import asdict
 from datetime import datetime, timedelta
 
 import pytest
 
-from gmail_tui import autopilot
+from gmail_tui import autopilot, store
 from gmail_tui.accounts import Account
 from gmail_tui.autopilot import MANUAL, PRACTICE, Rule
 from gmail_tui.autopilot_run import (
     InboxMail, held_mail, let_go, run_by_hand, run_rules, survey, undo,
 )
+from gmail_tui.jsonfile import write_json
+from gmail_tui.later import FILE, SNOOZE, Item
+from gmail_tui.offline import CachedClient
 
 from fake_imap import Server, ServerClient
 
@@ -248,3 +252,26 @@ def test_switching_off_during_a_run_stops_it(server, mail):
     mail.carry_out = once
     run_rules(mail)
     assert len(server.boxes["Archive"]) == 50 and len(server.boxes["INBOX"]) == 20
+
+
+def test_snoozed_mail_is_left_alone(server, mail):
+    keep(shop())
+    run_rules(mail)
+    server.add(SHOP, "later", Message_ID="<later@x>")
+    server.add(SHOP, "now")
+    write_json(FILE, [asdict(Item(ME, SNOOZE, "<later@x>", "Shop", "later", 0, 0, time.time() + 900))])
+    run_rules(mail)
+    assert server.subjects("INBOX") == ["later"] and server.subjects("Archive") == ["now"]
+
+
+def test_the_saved_copy_follows(server):
+    account = Account(ME, "yahoo")
+    client = CachedClient(ServerClient(account, server), store.open_store(ME, 10))
+    mail = InboxMail(client)
+    keep(shop())
+    run_rules(mail)
+    server.add(SHOP, "new")
+    assert client.list_messages("INBOX", 10)[0]
+    run_rules(mail)
+    assert client.saved_list("INBOX", 10)[0] == [] and server.subjects("Archive") == ["new"]
+    assert undo(mail, log()[0].id) == (1, [])

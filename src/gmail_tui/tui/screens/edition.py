@@ -176,16 +176,16 @@ class StoryScreen(MailScreen):
         super().__init__(story.role)
         self.story: Story | None = story
 
-    def _show_list(self) -> None:
-        super()._show_list()
+    def _show_list(self, focus: str | None = None) -> None:
+        super()._show_list(focus)
         story, self.story = self.story, None
         if story is None:
             return
         uids = set(story.uids)
-        index = next((i for i, t in enumerate(self.threads) if uids & set(t.uids)), None)
+        index = next((i for i, t in enumerate(self.rows) if t and uids & set(t.uids)), None)
         if index is not None:
             self.options.highlighted = index
-            self._open(self.threads[index])
+            self._open(self.rows[index])
         else:  # too old to be in the list
             when = datetime.fromtimestamp(story.when)
             self._open(Thread(story.thread, [
@@ -193,6 +193,8 @@ class StoryScreen(MailScreen):
             ]))
 
     def action_back(self) -> None:
+        if self.leave_reader_mode():
+            return
         if self.focused is self.reader:
             self.app.pop_screen()  # back to the paper, not to the list
         else:

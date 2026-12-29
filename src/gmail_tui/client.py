@@ -15,11 +15,11 @@ from email.message import EmailMessage
 from gmail_tui import auth
 from gmail_tui.accounts import Account
 from gmail_tui.auth import AuthError
-from gmail_tui.models import Email, Summary
+from gmail_tui.models import Email, Summary, parse_sender
 
 TIMEOUT = 30
 MAX_THREAD_MESSAGES = 20
-HEADERS = "FROM TO SUBJECT DATE MESSAGE-ID REFERENCES IN-REPLY-TO"
+HEADERS = "FROM TO SUBJECT DATE MESSAGE-ID REFERENCES IN-REPLY-TO LIST-UNSUBSCRIBE LIST-ID PRECEDENCE"
 CONNECTION_ERRORS = (imaplib.IMAP4.abort, OSError)
 
 ROLES = {
@@ -341,6 +341,50 @@ class MailClient:
 
         return self._run(action)
 
+    def header(self, folder: str, uid: int, name: str) -> str:
+        """One header of one message, or an empty string."""
+
+        def action(conn):
+            self._select(conn, folder)
+            data = self._ok(conn.uid(
+                "FETCH", str(uid), f"(UID BODY.PEEK[HEADER.FIELDS ({name})])"
+            ))
+            return next((raw for _, raw in parse_fetch(data)), b"")
+
+        return " ".join(self._run(action).decode("utf-8", "replace").partition(":")[2].split())
+
+    def find_from(self, folder: str, address: str) -> tuple[list[int], int, bytes]:
+        """Everything one sender has in a folder, for move_batch.
+
+        Returns the UIDs, how many starred messages were left out, and the
+        folder's validity, which says whether those UIDs still mean the same mail.
+        """
+        if not address.isascii():
+            raise MailError("Can't search for an address with these characters.")
+
+        def action(conn):
+            self._select(conn, folder, fresh=True)
+            data = self._ok(conn.uid("SEARCH", "FROM", quote(address)))
+            uids = sorted(map(int, (data[0] or b"").split()))
+            found, starred = [], 0
+            for start in range(0, len(uids), 500):
+                rows = self._ok(conn.uid(
+                    "FETCH", uid_set(uids[start:start + 500]),
+                    "(UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM)])",
+                ))
+                for row in parse_fetch(rows):
+                    message = self._summary(*row)
+                    # The server also matches names and longer addresses.
+                    if parse_sender(message.sender)[1].lower() != address.lower():
+                        continue
+                    if message.starred:
+                        starred += 1
+                    else:
+                        found.append(message.uid)
+            return found, starred, self._validity[folder]
+
+        return self._run(action)
+
     # --- changing ---
 
     def set_flag(self, folder: str, uids: list[int], thread_key: str, flag: str, on: bool) -> None:
@@ -370,6 +414,14 @@ class MailClient:
                 self._ok(conn.uid("EXPUNGE", chosen))
 
         self._run(action)
+
+    def move_batch(self, folder: str, uids: list[int], validity: bytes, role: str) -> None:
+        """Move exactly these messages, unless the folder was rebuilt since find_from."""
+        with self._lock:
+            self._run(lambda conn: self._select(conn, folder, fresh=True))
+            if self._validity[folder] != validity:
+                raise MailError("This folder changed on the server. Nothing more was moved.")
+            self.move(folder, uids, "", role)
 
     def send(self, message: EmailMessage) -> str | None:
         """Send a message. Returns a warning if it was only partly delivered."""

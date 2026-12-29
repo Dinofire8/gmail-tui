@@ -8,7 +8,7 @@ from textual.color import Color
 from textual.screen import ModalScreen
 from textual.theme import Theme
 
-from gmail_tui import accounts
+from gmail_tui import accounts, people
 from gmail_tui.accounts import Account
 from gmail_tui.client import MailClient
 from gmail_tui.config import CUSTOM, DEFAULT_CONFIG, load_config
@@ -19,6 +19,7 @@ from gmail_tui.tui.screens.home import HomeScreen
 from gmail_tui.tui.screens.login import LoginScreen
 from gmail_tui.tui.screens.saved import DraftsScreen, OutboxScreen
 from gmail_tui.tui.sending import Sender, quit_question
+from gmail_tui.tui.tasks import in_thread
 
 
 def make_theme(name: str, colors: dict) -> Theme:
@@ -83,6 +84,16 @@ class GmailApp(App):
         self.account = account
         self.client = client or (self.make_client(account) if account else None)
         self.known_addresses = {}
+        self.load_known_addresses()
+
+    @work(exclusive=True, group="addresses")
+    async def load_known_addresses(self) -> None:
+        """Offer people from the mail history while typing an address."""
+        if account := self.account:
+            everyone = await in_thread(people.load, account.email)
+            if self.account == account:
+                known = dict.fromkeys(people.suggestions(everyone))
+                self.known_addresses = known | self.known_addresses
 
     def action_drafts(self) -> None:
         self.push_screen(DraftsScreen())

@@ -78,6 +78,8 @@ A "Sign in with Google" button will then appear on the login screen. While the G
 | `g` | Go to folder |
 | `l` | Open a link from the message |
 | `v` | Save an attachment |
+| `p` / `P` | Card for this person / everyone |
+| `x` | Unsubscribe |
 | `m` | Load older mail |
 | `Ctrl+R` | Refresh |
 | `D` / `O` | Drafts / outbox |
@@ -103,6 +105,18 @@ Messages that couldn't be sent stay in the outbox until you retry, edit or delet
 
 Drafts, the outbox and snippets are kept in `~/.config/gmail-tui`, unencrypted but readable only by you.
 
+## Insights
+
+Choose Insights on the home screen to see what your mailbox looks like: a year of mail by day, your busiest hours, who writes the most, and how fast you reply. The first time, it reads the headers of the last 2,000 messages in each folder. Press `m` to go further back and `Ctrl+R` to read them again.
+
+**Declutter** (`d`) lists the senders you ignore the most. `x` unsubscribes and `t` moves everything from that sender to Trash. It counts the messages on the server and asks first, leaves starred mail alone, and never deletes anything for good.
+
+**Unsubscribing** always asks first and shows which site or address it will contact. It uses the sender's one-click request if there is one, then email, then a page in your browser. Senders who are still mailing you 10 days later are marked.
+
+**People** (`p`, or `P` while reading mail) shows how often you write with someone, who is waiting for your reply, and who you're losing touch with. You can add a nickname and a note, which only you see. The same people are suggested when you type an address.
+
+This is kept in `~/.config/gmail-tui/insights`, readable only by you: senders, recipients, subjects and dates, but no message text. Removing an account deletes its mail history from there, but keeps your notes and the list of what you unsubscribed from.
+
 ## Settings
 
 Choose Settings on the home screen to change:
@@ -120,7 +134,8 @@ Settings are stored in `~/.config/gmail-tui/config.json`, which you can also edi
 
 - Drafts are kept on this computer. They don't appear in your provider's Drafts folder, or the other way around.
 - HTML mail is shown as text, without images.
-- Nothing is cached, so you need a connection to read mail.
+- Messages aren't cached, so you need a connection to read mail.
+- Insights counts a message as opened if it's marked as read, wherever that happened.
 
 ## Development
 

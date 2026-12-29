@@ -113,6 +113,8 @@ def test_reconnects_after_drop(client):
 
 def test_sent_copy_saved_once(client):
     message = compose.build_message(client.account, compose.Draft(to="a@b.c", subject="hi", body="é"))
+    assert not client.was_sent(message["Message-ID"])
     client.save_sent(message)
     client.save_sent(message)
+    assert client.was_sent(message["Message-ID"])
     assert subjects(client.list_messages(client.folder("sent").name, 10)[0]) == ["hi"]

@@ -9,7 +9,6 @@ from textual import on, work
 from textual.app import ComposeResult
 from textual.containers import Horizontal
 from textual.screen import Screen
-from textual.suggester import SuggestFromList
 from textual.widgets import Footer, Header, Input, Label, Static, TextArea
 from textual.widgets.text_area import Selection
 
@@ -23,6 +22,7 @@ from gmail_tui.tui.screens.choice import Choice
 from gmail_tui.tui.screens.dialogs import Confirm
 from gmail_tui.tui.screens.send_later import SendLater
 from gmail_tui.tui.screens.snippets import PickSnippet
+from gmail_tui.tui.suggest import AddressSuggester
 from gmail_tui.tui.tasks import in_thread
 from gmail_tui.writing import blanks, count, problems
 
@@ -70,7 +70,7 @@ class ComposeScreen(Screen):
         self.stored: Draft | None = self.draft if saved else None
 
     def compose(self) -> ComposeResult:
-        suggester = SuggestFromList(self.app.known_addresses, case_sensitive=False)
+        suggester = AddressSuggester(self.app.known_addresses)
         yield Header()
         with Horizontal(classes="field"):
             yield Label("To")

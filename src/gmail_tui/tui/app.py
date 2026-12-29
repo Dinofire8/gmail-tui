@@ -12,6 +12,7 @@ from gmail_tui import accounts, people
 from gmail_tui.accounts import Account
 from gmail_tui.client import MailClient
 from gmail_tui.config import CUSTOM, DEFAULT_CONFIG, load_config
+from gmail_tui.tui.autopilot import Pilot
 from gmail_tui.tui.screens.choice import Choice
 from gmail_tui.tui.screens.compose import ComposeScreen
 from gmail_tui.tui.screens.dialogs import Confirm
@@ -54,6 +55,7 @@ class GmailApp(App):
         self.known_addresses: dict[str, None] = {}
         self.pending = 0  # changes still on their way to the server
         self.sender = Sender(self)
+        self.pilot = Pilot(self)
         self.register_theme(make_theme("purple", DEFAULT_CONFIG["theme"]))
 
     def apply_colors(self, scheme: str, colors: dict) -> None:
@@ -76,6 +78,7 @@ class GmailApp(App):
         if not saved:
             self.push_screen(LoginScreen())
         self.sender.start()
+        self.pilot.start()
 
     def make_client(self, account: Account, secret: str | None = None) -> MailClient:
         return MailClient(account, secret)
@@ -100,6 +103,11 @@ class GmailApp(App):
 
     def action_outbox(self) -> None:
         self.push_screen(OutboxScreen())
+
+    def action_autopilot(self) -> None:
+        from gmail_tui.tui.screens.autopilot import AutopilotScreen
+        if self.client:
+            self.push_screen(AutopilotScreen())
 
     def action_undo_send(self) -> None:
         if self.sender.can_undo_by_key() and not isinstance(self.screen, ModalScreen):

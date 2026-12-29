@@ -392,3 +392,66 @@ def past_tense(rule: Rule) -> str:
             "archive": "archived", "trash": "moved to Trash",
         }.get(rule.move, f"moved to {rule.label or rule.folder}"))
     return " and ".join(parts)
+
+
+# --- for the form ---
+
+
+def read_addresses(text: str, known: Known) -> list[str]:
+    """Addresses, domains or names with commas in between."""
+    reader = _Reader(" ".join(text.replace(";", ",").split()).strip(", "), known)
+    if not reader.text:
+        return []
+    found = reader.several(reader.recipient)
+    if rest := reader.text[reader.pos:].strip():
+        raise NotUnderstood(f"I don't know what “{rest}” means here. Put a comma between addresses.")
+    return found
+
+
+def read_words(text: str) -> list[str]:
+    return [word for part in text.split(",") if (word := part.strip().strip("\"“”").strip())]
+
+
+def _any(words: list[str]) -> str:
+    return " or ".join(words)
+
+
+def _who(pattern: str) -> str:
+    if pattern.startswith("*@*."):
+        return f"anyone at a part of {pattern[4:]}, such as mail.{pattern[4:]}"
+    return f"anyone at {pattern[2:]}" if pattern.startswith("*@") else pattern
+
+
+def explain(rule: Rule) -> list[tuple[str, str]]:
+    """The rule spelled out, a line for each condition and action."""
+    lines = []
+    if rule.senders:
+        lines.append(f"it's from {_any([_who(p) for p in rule.senders])}")
+    if rule.sender_has:
+        lines.append(f"the sender's name or address contains {_any([_quote(w) for w in rule.sender_has])}")
+    if rule.recipients:
+        lines.append(f"it's addressed to {_any([_who(p) for p in rule.recipients])}")
+    if rule.recipient_has:
+        lines.append(f"a recipient contains {_any([_quote(w) for w in rule.recipient_has])}")
+    if rule.subject_has:
+        lines.append(f"the subject contains {_any([_quote(w) for w in rule.subject_has])}")
+    if rule.lists is not None:
+        lines.append("it's a newsletter or from a mailing list" if rule.lists
+                     else "it isn't a newsletter or from a mailing list")
+    if rule.unread is not None:
+        lines.append("it's unread" if rule.unread else "it has been read")
+    if rule.older:
+        lines.append(f"it's been there for {age_text(rule.older)}")
+    spelled = [("If" if not i else "and", line) for i, line in enumerate(lines)]
+    actions = []
+    if rule.mark_read:
+        actions.append("mark it as read")
+    if rule.star:
+        actions.append("star it")
+    if rule.move == "archive":
+        actions.append("archive it, unless it's starred")
+    elif rule.move == "trash":
+        actions.append("move it to Trash, unless it's starred")
+    elif rule.move:
+        actions.append(f"move it to {rule.label or rule.folder}, unless it's starred")
+    return spelled + [("then" if not i else "and", line) for i, line in enumerate(actions)]

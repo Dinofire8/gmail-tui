@@ -1,5 +1,6 @@
 from textual import work
 from textual.app import ComposeResult
+from textual.binding import Binding
 from textual.content import Content
 from textual.screen import Screen
 from textual.widgets import Footer, Header, OptionList, Static
@@ -16,6 +17,8 @@ class AccountsScreen(Screen):
         ("escape", "app.pop_screen", "Back"),
         ("a", "add", "Add account"),
         ("d", "remove", "Remove"),
+        Binding("j", "step(1)", "Down", show=False),
+        Binding("k", "step(-1)", "Up", show=False),
     ]
 
     def compose(self) -> ComposeResult:
@@ -56,6 +59,10 @@ class AccountsScreen(Screen):
             self.app.use_account(account)
         self.app.pop_screen()
 
+    def action_step(self, step: int) -> None:
+        options = self.query_one(OptionList)
+        options.action_cursor_down() if step > 0 else options.action_cursor_up()
+
     def action_add(self) -> None:
         self.app.push_screen(LoginScreen())
 
@@ -65,8 +72,13 @@ class AccountsScreen(Screen):
         if index is None:
             return
         account = self.saved[index]
+        waiting = sum(s.account == account.email for s in self.app.sender.items)
+        note = (
+            f"\n\n{waiting} message{'' if waiting == 1 else 's'} in the Outbox won't be sent from it."
+            if waiting else ""
+        )
         if not await self.app.push_screen_wait(Confirm(
-            f"Remove {account.email} from this app? Your mail isn't affected.", "Remove"
+            f"Remove {account.email} from this app? Your mail isn't affected.{note}", "Remove"
         )):
             return
         try:

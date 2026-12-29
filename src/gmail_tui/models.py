@@ -13,15 +13,21 @@ from gmail_tui.htmltext import Mark, Page, html_to_text, read_html  # noqa: F401
 from gmail_tui.plaintext import URL, clean, find_urls  # noqa: F401
 
 
+# An address or Message-ID with nothing unusual in it. Parsing those properly is
+# most of the work of loading a long list.
+_NAME = r"[A-Za-z0-9]+(?: [A-Za-z0-9]+)*"
+PLAIN_ADDRESS = re.compile(rf'(?:(?:{_NAME}|"{_NAME}") )?<[\w+=-]+(?:\.[\w+=-]+)*@[\w-]+(?:\.[\w-]+)+>', re.ASCII)
+
+
 def _header(msg: EmailMessage, name: str) -> str:
+    raw = next((value for key, value in msg.raw_items() if key.lower() == name.lower()), "")
+    if PLAIN_ADDRESS.fullmatch(raw) and (raw[0] != "<" or name == "Message-ID"):
+        return raw.replace('"', "")
     # The strict header parser raises on some malformed real-world headers.
     try:
         return clean(str(msg.get(name, "")))
     except Exception:
-        for key, value in msg.raw_items():
-            if key.lower() == name.lower():
-                return clean(str(value))
-        return ""
+        return clean(str(raw))
 
 
 def _content(part: EmailMessage) -> str:

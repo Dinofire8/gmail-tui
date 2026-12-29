@@ -26,6 +26,7 @@ from gmail_tui.tui import changes
 from gmail_tui.tui.changes import Change
 from gmail_tui.tui.later_actions import LaterActions
 from gmail_tui.tui.offline import OfflineBar, is_offline, saved_list
+from gmail_tui.tui.rows import FixedRow
 from gmail_tui.tui.screens.compose import ComposeScreen
 from gmail_tui.tui.screens.dialogs import Confirm, Pick
 from gmail_tui.tui.screens.invite import CalendarActions
@@ -52,7 +53,7 @@ def thread_row(thread: Thread, outgoing: bool, marked: bool = False, note: str =
     if outgoing:
         who = "To: " + ", ".join(n or a for n, a in split_addresses(latest.to))
     else:
-        who = display_name(latest.sender)
+        who = display_name(latest.sender) or "(no sender)"
     if len(thread.messages) > 1:
         who += f" ({len(thread.messages)})"
     style = "bold" if thread.unread else ""
@@ -89,43 +90,45 @@ def save_attachment(item: Attachment, folder: Path) -> Path:
 
 
 class MailScreen(SwitchActions, CalendarActions, LaterActions, ReaderScreen):
+    # The footer has what fits in 120 columns: more is cut off, and slow to redraw.
+    # The rest is under "All keys".
     BINDINGS = [
         ("question_mark", "toggle_keys", "All keys"),
         ("escape", "back", "Back"),
         ("T", "sprint", "Sprint"),
         ("c", "compose", "Compose"),
         ("r", "reply", "Reply"),
-        ("a", "reply_all", "Reply all"),
-        ("f", "forward", "Forward"),
+        Binding("a", "reply_all", "Reply all", show=False),
+        Binding("f", "forward", "Forward", show=False),
         ("e", "move('archive')", "Archive"),
         ("d", "move('trash')", "Trash"),
         ("z", "snooze", "Snooze"),
-        ("u", "toggle_unread", "Read/unread"),
+        Binding("u", "toggle_unread", "Read/unread", show=False),
         ("s", "toggle_star", "Star"),
         ("slash", "search", "Search"),
-        Binding("ctrl+f", "search_saved", "Search saved mail", priority=True),
+        Binding("ctrl+f", "search_saved", "Search saved mail", show=False, priority=True),
         ("g", "folders", "Folders"),
-        ("l", "links", "Links"),
-        ("v", "attachments", "Save files"),
-        ("p", "person", "Person"),
-        ("P", "people", "People"),
-        ("x", "unsubscribe", "Unsubscribe"),
-        ("m", "more", "Load more"),
-        ("i", "calendar", "Calendar"),
-        ("E", "make_event", "Make event"),
-        ("I", "invite", "Invitation"),
-        ("ctrl+r,f5", "refresh", "Refresh"),
-        ("D", "app.drafts", "Drafts"),
-        ("O", "app.outbox", "Outbox"),
-        ("Z", "snoozed", "Snoozed list"),
-        ("w", "remind", "Remind if no reply"),
-        ("W", "waiting", "Waiting on"),
-        ("space", "mark", "Mark"),
-        ("U", "undo", "Undo"),
-        ("L", "lanes", "Lanes"),
-        ("grave_accent", "switch", "Switch account"),
-        ("A", "app.autopilot", "Autopilot"),
-        ("B", "app.edition", "Daily Edition"),
+        Binding("space", "mark", "Mark", show=False),
+        Binding("l", "links", "Links", show=False),
+        Binding("v", "attachments", "Save files", show=False),
+        Binding("p", "person", "Person", show=False),
+        Binding("P", "people", "People", show=False),
+        Binding("x", "unsubscribe", "Unsubscribe", show=False),
+        Binding("m", "more", "Load more", show=False),
+        Binding("i", "calendar", "Calendar", show=False),
+        Binding("E", "make_event", "Make event", show=False),
+        Binding("I", "invite", "Invitation", show=False),
+        Binding("ctrl+r,f5", "refresh", "Refresh", show=False),
+        Binding("D", "app.drafts", "Drafts", show=False),
+        Binding("O", "app.outbox", "Outbox", show=False),
+        Binding("Z", "snoozed", "Snoozed list", show=False),
+        Binding("w", "remind", "Remind if no reply", show=False),
+        Binding("W", "waiting", "Waiting on", show=False),
+        Binding("U", "undo", "Undo", show=False),
+        Binding("L", "lanes", "Lanes", show=False),
+        Binding("grave_accent", "switch", "Switch account", show=False),
+        Binding("A", "app.autopilot", "Autopilot", show=False),
+        Binding("B", "app.edition", "Daily Edition", show=False),
         Binding("j", "step(1)", "Down", show=False),
         Binding("k", "step(-1)", "Up", show=False),
     ]
@@ -141,6 +144,8 @@ class MailScreen(SwitchActions, CalendarActions, LaterActions, ReaderScreen):
         self.query_text = ""
         self.has_more = False
         self.loading_list = False
+        self.refresh_late = False
+        self.loaded = False  # whether this list has come from the server yet
         self.opened: Thread | None = None
         self.emails: list[Email] = []
         self.moved: set[tuple[str, int]] = set()  # hidden even if a slow fetch returns them
@@ -175,6 +180,7 @@ class MailScreen(SwitchActions, CalendarActions, LaterActions, ReaderScreen):
         if seconds:
             self.set_interval(max(30, seconds), self._refresh_quietly)
         self.set_interval(30, self._look_after)
+        self.set_interval(5, self._catch_up)
 
     # --- which account ---
 
@@ -212,6 +218,7 @@ class MailScreen(SwitchActions, CalendarActions, LaterActions, ReaderScreen):
         back = self._places(change.function.__self__, {(folder, uid) for uid in uids})
         if back & self.moved:
             self.moved -= back
+            self.loaded = False  # so what comes back isn't announced as new mail
             self._load(quiet=True)
 
     def _same_account(self, thread: Thread) -> list[Summary]:
@@ -221,8 +228,16 @@ class MailScreen(SwitchActions, CalendarActions, LaterActions, ReaderScreen):
     # --- list ---
 
     def _refresh_quietly(self) -> None:
-        if not (self.query_text or self.loading_list or self.app.pending) and self.folder:
-            self._load(quiet=True)
+        # Without a folder the first load failed, and this is another try.
+        if not (self.query_text or self.loading_list):
+            self.refresh_late = bool(self.app.pending)
+            if not self.app.pending:
+                self._load(quiet=True)
+
+    def _catch_up(self) -> None:
+        """Refresh if it was put off, such as while mail rules ran."""
+        if self.refresh_late:
+            self._refresh_quietly()
 
     @work(exclusive=True, group="list")
     async def _load(self, more: bool = False, quiet: bool = False) -> None:
@@ -244,7 +259,7 @@ class MailScreen(SwitchActions, CalendarActions, LaterActions, ReaderScreen):
                 self.client.list_messages, self.folder.name, limit, offset, self.query_text
             )
         except Exception as error:
-            panel.border_title = "Couldn't load"
+            panel.border_title, panel.border_subtitle = "Couldn't load", ""
             if not quiet:
                 self._error(error)
             return
@@ -253,9 +268,10 @@ class MailScreen(SwitchActions, CalendarActions, LaterActions, ReaderScreen):
         found = [m for m in found if (self.folder.name, m.uid) not in self.moved]
         if self.folder.role == "inbox" and not (more or self.query_text):
             self.app.mail_watch.saw(self.client, self.folder, found)
-        if quiet and self.folder.role == "inbox":
+        if quiet and self.loaded and self.folder.role == "inbox":
             self._announce(self._arrivals(found))
         self.messages = self._joined(found, more)
+        self.loaded = True
         for message in found:
             for _, addr in split_addresses(message.sender, message.to):
                 self.app.known_addresses[addr] = None
@@ -329,9 +345,12 @@ class MailScreen(SwitchActions, CalendarActions, LaterActions, ReaderScreen):
             )
         self._show_titles()
 
-    def _row(self, thread: Thread) -> Table:
-        note = self.notes.get(thread.key, "")
-        return thread_row(thread, self._outgoing(), thread.key in self.marked, note)
+    def _row(self, thread: Thread) -> FixedRow:
+        return FixedRow(self.options, 2, self._drawing(thread))
+
+    def _drawing(self, thread: Thread) -> Callable[[], Table]:
+        about = (thread, self._outgoing(), thread.key in self.marked, self.notes.get(thread.key, ""))
+        return lambda: thread_row(*about)
 
     def _show_titles(self) -> None:
         unread = sum(t.unread for t in self.threads)
@@ -416,12 +435,15 @@ class MailScreen(SwitchActions, CalendarActions, LaterActions, ReaderScreen):
                 source.client.read_thread, source.folder, source.thread.uids, source.thread.key
             )
         except Exception as error:
-            self.query_one("#message", Static).update(f"Couldn't open this message.\n\n{error}")
+            if self.opened is thread:
+                self.query_one("#message", Static).update(f"Couldn't open this message.\n\n{error}")
+            return
+        if self.opened is not thread:  # archived, or in another folder by now
             return
         self.emails = emails
         self.revisited.add(self._later_key(thread))
         await self.show_emails(emails, omitted, {m.uid for m in source.thread.messages if m.unread})
-        if thread.unread and not is_offline(source.client) and self.app.cfg["inbox"]["mark_read_on_open"]:
+        if self.opened is thread and thread.unread and not is_offline(source.client) and self.app.cfg["inbox"]["mark_read_on_open"]:
             self._set_flag(thread, "\\Seen", True)
 
     def action_back(self) -> None:
@@ -690,7 +712,9 @@ class MailScreen(SwitchActions, CalendarActions, LaterActions, ReaderScreen):
     def _reset_list(self) -> None:
         self.messages, self.returned = [], []
         self.marked.clear()
-        self.options.highlighted = None
+        # Rows left on screen could be acted on, with UIDs that mean other mail here.
+        self.rows, self.threads, self.loaded = [], [], False
+        self.options.clear_options()
         self._load()
 
     def action_refresh(self) -> None:

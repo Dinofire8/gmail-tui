@@ -372,10 +372,7 @@ class CalendarScreen(Screen):
             self.dismiss()
 
     def action_toggle_keys(self) -> None:
-        if self.query("HelpPanel"):
-            self.app.action_hide_help_panel()
-        else:
-            self.app.action_show_help_panel()
+        self.app.action_cheat_sheet()
 
     @work(exclusive=True, group="dialog")
     async def action_go_to(self) -> None:

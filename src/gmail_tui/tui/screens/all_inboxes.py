@@ -1,5 +1,7 @@
 """One list for the inboxes of every account."""
 
+from collections.abc import Callable
+
 from rich.table import Table
 from rich.text import Text
 from textual import on, work
@@ -92,8 +94,9 @@ class AllInboxesScreen(MailScreen):
             self.app.mail_watch.saw(self.client, self.folder, messages)
         self._show_list()
 
-    def _row(self, thread: Thread) -> Table:
-        return with_chip(self.badges[self.source_of(thread).email], super()._row(thread))
+    def _drawing(self, thread: Thread) -> Callable[[], Table]:
+        badge, draw = self.badges[self.source_of(thread).email], super()._drawing(thread)
+        return lambda: with_chip(badge, draw())
 
     def _list_notes(self) -> list[str]:
         return [

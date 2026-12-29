@@ -77,7 +77,9 @@ def _write(accounts: list[Account]) -> None:
     path = _path()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps([asdict(a) for a in accounts], indent=2))
+    tmp.unlink(missing_ok=True)
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+        json.dump([asdict(a) for a in accounts], f, indent=2)
     os.replace(tmp, path)
 
 

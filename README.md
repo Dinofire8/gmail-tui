@@ -2,8 +2,7 @@
 
 A terminal mail client for Gmail and Yahoo, built with [Textual](https://textual.textualize.io).
 
-You can read and search mail, reply, forward, send attachments, archive, star, and switch between accounts. Drafts save themselves, and messages can be taken back or scheduled. It talks to both providers over IMAP and SMTP.
-You can read and search mail, reply, forward, send attachments, archive, star, and switch between accounts. There's a [calendar](#calendar) too. It talks to both providers over IMAP and SMTP.
+You can read and search mail, reply, forward, send attachments, archive, star, and switch between accounts. Drafts save themselves, and messages can be taken back or scheduled. There's a [calendar](#calendar) too. It talks to both providers over IMAP and SMTP.
 
 ## Install
 

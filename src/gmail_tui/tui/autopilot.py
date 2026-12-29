@@ -36,6 +36,8 @@ class Pilot:
         return self._mail
 
     def tick(self) -> None:
+        if self.app.changes.held or self.app.changes.sending:
+            return  # what the user just did to a message comes before any rule
         if self.app.client and not self.busy and time.monotonic() >= self.due:
             self.app.run_worker(self.run(), group="autopilot")
 

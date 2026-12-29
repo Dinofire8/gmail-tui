@@ -1,0 +1,45 @@
+Screen { background: $background; color: $foreground; }
+
+HomeScreen { align: center middle; }
+#home-box { width: auto; height: auto; }
+#ascii-art { width: auto; color: $primary; padding: 0 2; }
+#home-account { width: 100%; color: $text-muted; padding: 0 3; margin-bottom: 1; }
+#menu { width: 40; height: auto; background: transparent; border: none; margin-left: 2; }
+.-narrow #ascii-art { display: none; }
+
+#panes { height: 1fr; }
+#list-panel { width: 40%; border: round $border 50%; }
+#reader { width: 60%; border: round $border 50%; padding: 0 1; }
+#list-panel:focus-within, #reader:focus { border: round $accent; }
+#thread-list { height: 1fr; border: none; padding: 0; background: transparent; }
+#thread-list > .option-list--option { padding: 0 1; }
+#thread-list > .option-list--option-highlighted { background: $secondary; color: $foreground; text-style: none; }
+#search { display: none; }
+#search.open { display: block; }
+#message { height: auto; }
+.-narrow #list-panel, .-narrow #reader { width: 100%; }
+.-narrow #reader { display: none; }
+.-narrow.reading #reader { display: block; }
+.-narrow.reading #list-panel { display: none; }
+
+LoginScreen { align: center middle; }
+#login-box { width: 72; max-width: 95%; height: auto; max-height: 95%; border: round $border; padding: 1 2; }
+#login-box Input, #login-box RadioSet { margin-bottom: 1; }
+#login-box RadioSet { layout: horizontal; width: 100%; }
+#login-box RadioButton { width: auto; margin-right: 3; }
+#login-steps { margin-bottom: 1; color: $text-muted; }
+#login-status { height: auto; margin-top: 1; }
+.error { color: $error; }
+.buttons { height: auto; }
+.buttons Button { margin-right: 2; }
+
+.field { height: auto; }
+.field Label { width: 10; padding: 1; color: $text-muted; }
+.field Input { width: 1fr; }
+#compose-body { height: 1fr; }
+#compose-attachments { height: auto; padding: 0 1; color: $text-muted; }
+
+ModalScreen { align: center middle; background: $background 60%; }
+.dialog { width: 70; max-width: 95%; height: auto; max-height: 80%; border: round $accent; background: $surface; padding: 1 2; }
+.dialog OptionList { height: auto; max-height: 20; border: none; }
+.dialog Label { margin-bottom: 1; width: 100%; }

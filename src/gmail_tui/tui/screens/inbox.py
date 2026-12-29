@@ -50,7 +50,7 @@ def thread_row(thread: Thread, outgoing: bool, marked: bool = False, note: str =
     if outgoing:
         who = "To: " + ", ".join(n or a for n, a in split_addresses(latest.to))
     else:
-        who = display_name(latest.sender)
+        who = display_name(latest.sender) or "(no sender)"
     if len(thread.messages) > 1:
         who += f" ({len(thread.messages)})"
     style = "bold" if thread.unread else ""
@@ -103,24 +103,25 @@ class MailScreen(CalendarActions, LaterActions, ReaderScreen):
         ("slash", "search", "Search"),
         Binding("ctrl+f", "search_saved", "Search saved mail", priority=True),
         ("g", "folders", "Folders"),
-        ("l", "links", "Links"),
-        ("v", "attachments", "Save files"),
-        ("p", "person", "Person"),
-        ("P", "people", "People"),
-        ("x", "unsubscribe", "Unsubscribe"),
-        ("m", "more", "Load more"),
-        ("i", "calendar", "Calendar"),
-        ("E", "make_event", "Make event"),
-        ("I", "invite", "Invitation"),
-        ("ctrl+r,f5", "refresh", "Refresh"),
-        ("D", "app.drafts", "Drafts"),
-        ("O", "app.outbox", "Outbox"),
-        ("Z", "snoozed", "Snoozed list"),
-        ("w", "remind", "Remind if no reply"),
-        ("W", "waiting", "Waiting on"),
         ("space", "mark", "Mark"),
-        ("U", "undo", "Undo"),
-        ("L", "lanes", "Lanes"),
+        # The rest is under "All keys". A longer footer is cut off, and slow to redraw.
+        Binding("l", "links", "Links", show=False),
+        Binding("v", "attachments", "Save files", show=False),
+        Binding("p", "person", "Person", show=False),
+        Binding("P", "people", "People", show=False),
+        Binding("x", "unsubscribe", "Unsubscribe", show=False),
+        Binding("m", "more", "Load more", show=False),
+        Binding("i", "calendar", "Calendar", show=False),
+        Binding("E", "make_event", "Make event", show=False),
+        Binding("I", "invite", "Invitation", show=False),
+        Binding("ctrl+r,f5", "refresh", "Refresh", show=False),
+        Binding("D", "app.drafts", "Drafts", show=False),
+        Binding("O", "app.outbox", "Outbox", show=False),
+        Binding("Z", "snoozed", "Snoozed list", show=False),
+        Binding("w", "remind", "Remind if no reply", show=False),
+        Binding("W", "waiting", "Waiting on", show=False),
+        Binding("U", "undo", "Undo", show=False),
+        Binding("L", "lanes", "Lanes", show=False),
         Binding("j", "step(1)", "Down", show=False),
         Binding("k", "step(-1)", "Up", show=False),
     ]
@@ -134,6 +135,7 @@ class MailScreen(CalendarActions, LaterActions, ReaderScreen):
         self.query_text = ""
         self.has_more = False
         self.loading_list = False
+        self.loaded = False  # whether this list has come from the server yet
         self.opened: Thread | None = None
         self.emails: list[Email] = []
         self.moved: set[tuple[str, int]] = set()  # hidden even if a slow fetch returns them
@@ -172,7 +174,8 @@ class MailScreen(CalendarActions, LaterActions, ReaderScreen):
     # --- list ---
 
     def _refresh_quietly(self) -> None:
-        if not (self.query_text or self.loading_list or self.app.pending) and self.folder:
+        # Without a folder the first load failed, and this is another try.
+        if not (self.query_text or self.loading_list or self.app.pending):
             self._load(quiet=True)
 
     @work(exclusive=True, group="list")
@@ -195,7 +198,7 @@ class MailScreen(CalendarActions, LaterActions, ReaderScreen):
                 self.client.list_messages, self.folder.name, limit, offset, self.query_text
             )
         except Exception as error:
-            panel.border_title = "Couldn't load"
+            panel.border_title, panel.border_subtitle = "Couldn't load", ""
             if not quiet:
                 self._error(error)
             return
@@ -203,7 +206,7 @@ class MailScreen(CalendarActions, LaterActions, ReaderScreen):
             self.loading_list = False
         found = [m for m in found if (self.folder.name, m.uid) not in self.moved]
         known = {m.uid for m in self.messages}
-        if quiet and self.folder.role == "inbox":
+        if quiet and self.loaded and self.folder.role == "inbox":
             new = [m for m in found if m.unread and m.uid > max(known, default=0)]
             if new:
                 self.notify(
@@ -213,6 +216,7 @@ class MailScreen(CalendarActions, LaterActions, ReaderScreen):
         self.messages = (
             self.messages + [m for m in found if m.uid not in known] if more else found
         )
+        self.loaded = True
         for message in found:
             for _, addr in split_addresses(message.sender, message.to):
                 self.app.known_addresses[addr] = None
@@ -350,12 +354,15 @@ class MailScreen(CalendarActions, LaterActions, ReaderScreen):
                 self.client.read_thread, self.folder.name, thread.uids, thread.key
             )
         except Exception as error:
-            self.query_one("#message", Static).update(f"Couldn't open this message.\n\n{error}")
+            if self.opened is thread:
+                self.query_one("#message", Static).update(f"Couldn't open this message.\n\n{error}")
+            return
+        if self.opened is not thread:  # archived, or in another folder by now
             return
         self.emails = emails
         self.revisited.add(lasting_key(thread))
         await self.show_emails(emails, omitted, {m.uid for m in thread.messages if m.unread})
-        if thread.unread and not is_offline(self.client) and self.app.cfg["inbox"]["mark_read_on_open"]:
+        if self.opened is thread and thread.unread and not is_offline(self.client) and self.app.cfg["inbox"]["mark_read_on_open"]:
             self._set_flag(thread, "\\Seen", True)
 
     def action_back(self) -> None:
@@ -609,7 +616,9 @@ class MailScreen(CalendarActions, LaterActions, ReaderScreen):
     def _reset_list(self) -> None:
         self.messages, self.returned = [], []
         self.marked.clear()
-        self.options.highlighted = None
+        # Rows left on screen could be acted on, with UIDs that mean other mail here.
+        self.rows, self.threads, self.loaded = [], [], False
+        self.options.clear_options()
         self._load()
 
     def action_refresh(self) -> None:

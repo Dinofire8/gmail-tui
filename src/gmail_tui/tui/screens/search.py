@@ -266,6 +266,10 @@ class ResultScreen(MailScreen):
     def on_mount(self) -> None:  # Textual also calls MailScreen.on_mount
         self.call_after_refresh(self._open, self.result)
 
+    def _show_list(self, focus: str | None = None) -> None:
+        first = self._highlighted() is None  # select the row of the open message
+        super()._show_list(focus or (self.result.key if first else None))
+
     def action_back(self) -> None:
         if self.focused is self.reader:
             self.app.pop_screen()

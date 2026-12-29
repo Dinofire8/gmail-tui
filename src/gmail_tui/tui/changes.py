@@ -61,10 +61,15 @@ class ChangeQueue:
             self.release(change)
 
     def moving(self, client) -> set[tuple[str, int]]:
-        """The folder and UID of mail that is about to leave."""
+        """The folder and UID of mail that is about to leave.
+
+        Compares accounts, as switching to another one and back makes a new client.
+        """
+        email = client.account.email
         return {
             (change.args[0], uid) for change in (*self.held, *self.sending)
-            if change.thread and change.function == client.move for uid in change.thread.uids
+            if change.thread and change.function.__self__.account.email == email
+            for uid in change.thread.uids
         }
 
     async def _send(self, change: Change) -> None:

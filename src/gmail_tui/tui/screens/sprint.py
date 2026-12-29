@@ -16,7 +16,7 @@ from textual.widgets import Footer, Header, Static
 
 from gmail_tui import compose, triage
 from gmail_tui.lanes import thread_lane
-from gmail_tui.later import OWED, make_item
+from gmail_tui.later import OWED
 from gmail_tui.models import Email, Thread, display_name
 from gmail_tui.tui.changes import Change
 from gmail_tui.tui.screens.compose import ComposeScreen
@@ -142,7 +142,7 @@ class SprintScreen(Screen[None]):
         head.add_column(ratio=1, no_wrap=True, overflow="ellipsis")
         head.add_column(justify="right", no_wrap=True)
         lane = thread_lane(thread)
-        tags = [t for t in ("unread" if thread.unread else "", "★" if thread.starred else "", lane) if t]
+        tags = [t for t in (self.mail.account_tag(thread), "unread" if thread.unread else "", "★" if thread.starred else "", lane) if t]
         head.add_row(Text(display_name(latest.sender), "bold"), Text(exact(latest.date), "dim", justify="right"))
         head.add_row(Text(latest.subject or "(no subject)"), Text(" · ".join(tags), "dim", justify="right"))
         self.query_one("#sprint-head", Static).update(head)
@@ -243,9 +243,10 @@ class SprintScreen(Screen[None]):
 
     @work(group="pages")
     async def _load_page(self, thread: Thread) -> None:
+        source = self.mail.source_of(thread)
         try:
             page = await in_thread(
-                self.mail.client.read_thread, self.mail.folder.name, thread.uids, thread.key
+                source.client.read_thread, source.folder, source.thread.uids, source.thread.key
             )
         except Exception as error:
             if self.thread is thread and not self.finished:
@@ -294,8 +295,10 @@ class SprintScreen(Screen[None]):
             return
         before = {m.uid for m in thread.messages if m.starred}
         mail._show_flag([thread], "\\Flagged", True)
+        source = mail.source_of(thread)
         change = self.app.changes.add(Change(
-            mail.client.set_flag, (mail.folder.name, thread.uids, thread.key, "\\Flagged", True),
+            source.client.set_flag,
+            (source.folder, source.thread.uids, source.thread.key, "\\Flagged", True),
             mail._change_failed,
         ), None)
 
@@ -320,7 +323,7 @@ class SprintScreen(Screen[None]):
 
     def action_owe(self) -> None:
         later, thread = self.app.later, self.thread
-        item = make_item(self.mail.client.account.email, OWED, thread)
+        item = self.mail._make_item(OWED, thread)
         before = later.find(item.account, OWED, item.key)
         later.put(item)
         self.owed.append(thread)
@@ -356,7 +359,7 @@ class SprintScreen(Screen[None]):
     def action_open(self) -> None:
         page = self.pages.get(self.thread.key)
         if page:
-            self.app.push_screen(ConversationScreen(self.mail.client, loaded=page))
+            self.app.push_screen(ConversationScreen(self.mail.source_of(self.thread).client, loaded=page))
         else:
             self._load_ahead()
 
@@ -376,13 +379,14 @@ class SprintScreen(Screen[None]):
     @work(exclusive=True, group="answer")
     async def action_answer(self) -> None:
         """Write the replies you put aside, one after another."""
-        mail, account = self.mail, self.app.account.email
-        for thread in list(self.owed):
+        for source in map(self.mail.source_of, self.owed):
             try:
                 emails, _ = await in_thread(
-                    mail.client.read_thread, mail.folder.name, thread.uids, thread.key
+                    source.client.read_thread, source.folder, source.thread.uids, source.thread.key
                 )
             except Exception as error:
                 self.notify(str(error), severity="error", markup=False)
                 return
-            await self.app.push_screen_wait(ComposeScreen(compose.reply(emails[0], account)))
+            await self.app.push_screen_wait(
+                ComposeScreen(compose.reply(emails[0], source.email), account=source.client.account)
+            )

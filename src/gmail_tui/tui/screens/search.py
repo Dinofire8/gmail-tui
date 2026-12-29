@@ -10,13 +10,15 @@ from textual.screen import Screen
 from textual.widgets import Footer, Header, Input, OptionList, Static
 from textual.widgets.option_list import Option
 
-from gmail_tui import search
+from gmail_tui import search, unified
 from gmail_tui.client import Folder
 from gmail_tui.models import Thread
 from gmail_tui.store import MARK, UNMARK, Hit
 from gmail_tui.tui.rows import FixedRow
 from gmail_tui.tui.screens.inbox import MailScreen, short_date
+from gmail_tui.tui.switching import badges_for, chip
 from gmail_tui.tui.tasks import in_thread
+from gmail_tui.unified import AllInboxes
 
 EXAMPLES = [
     ("from:sam invoice", "from Sam, mentioning an invoice"),
@@ -90,8 +92,10 @@ class SearchScreen(Screen):
         Binding("pageup", "step('page_up')", "Page up", show=False),
     ]
 
-    def __init__(self) -> None:
+    def __init__(self, client=None) -> None:
+        """Searches the active account, unless given another client."""
         super().__init__()
+        self.client = client or self.app.client
         self.entries: list = []  # what each row stands for: a Hit, a search, SERVER or None
         self.found: list[Hit] = []  # on the server, for the text now in the box
         self.note = ""
@@ -105,10 +109,11 @@ class SearchScreen(Screen):
         yield Footer(show_command_palette=False)
 
     def on_mount(self) -> None:
-        self.client = self.app.client
-        self.email = self.app.account.email
+        self.email = self.app.account.email  # whose list of searches is used
+        self.everywhere = isinstance(self.client, AllInboxes)
+        self.badges = badges_for([c.account for c in unified.members(self.client)])
         self.title = "Search"
-        self.sub_title = self.email
+        self.sub_title = "All accounts" if self.everywhere else self.client.account.email
         self.results = self.query_one("#find-results", OptionList)
         self.query_one("#find").focus()
 
@@ -155,10 +160,19 @@ class SearchScreen(Screen):
         self._status(*notes, *query.problems)
 
         both = sorted([*hits, *extra], key=lambda h: h.summary.date, reverse=True)
-        rows = [(hit, FixedRow(self.results, 3, partial(hit_row, hit))) for hit in both]
+        rows = [(hit, FixedRow(self.results, 3, partial(self._row, hit))) for hit in both]
         if not (self.found or self.note):
             rows.append((SERVER, Text("Search the server too  (Ctrl+G)", "italic")))
         self._show(rows)
+
+    def _row(self, hit: Hit) -> Table:
+        if not self.everywhere:
+            return hit_row(hit)
+        row = Table.grid(expand=True, padding=(0, 1, 0, 0))
+        row.add_column(width=3)
+        row.add_column(ratio=1)
+        row.add_row(chip(self.badges[self.client.member_of(hit.summary).account.email]), hit_row(hit))
+        return row
 
     def _status(self, *notes: str) -> None:
         self.query_one("#find-status", Static).update(" · ".join(n for n in notes if n))
@@ -219,8 +233,9 @@ class SearchScreen(Screen):
 
     @work(exclusive=True, group="open")
     async def _open_hit(self, hit: Hit) -> None:
-        thread = await in_thread(self.client.saved_conversation, hit)
-        self.app.push_screen(ResultScreen(hit, thread))
+        client, hit = unified.own_hit(self.client, hit)
+        thread = await in_thread(client.saved_conversation, hit)
+        self.app.push_screen(ResultScreen(hit, thread, client))
 
     @work(exclusive=True, group="server")
     async def action_server(self) -> None:
@@ -229,7 +244,8 @@ class SearchScreen(Screen):
         if query.empty:
             self.notify("Type something to search for first")
             return
-        self._status(f"Searching {self.app.account.provider.name}…")
+        where = "every account" if self.everywhere else self.client.account.provider.name
+        self._status(f"Searching {where}…")
         search.remember(self.email, text)
         try:
             self.found, ignored = await in_thread(self.client.search_server, query)
@@ -237,6 +253,10 @@ class SearchScreen(Screen):
             self._look_up()
             self.notify(str(error) or type(error).__name__, severity="error", timeout=8, markup=False)
             return
+        if self.everywhere and self.client.unsearched:
+            self.notify(
+                f"Couldn't search {', '.join(self.client.unsearched)}", severity="warning", markup=False
+            )
         if ignored:
             self.note = f"{len(self.found)} on the server, which can't filter by {ignored}"
         elif not self.found:
@@ -261,9 +281,8 @@ class SearchScreen(Screen):
 class ResultScreen(MailScreen):
     """The folder a result is in, with the result open. Back returns to the search."""
 
-    def __init__(self, hit: Hit, thread: Thread) -> None:
-        super().__init__(hit.role)
-        self.folder = Folder(hit.folder, hit.label, hit.role)
+    def __init__(self, hit: Hit, thread: Thread, client=None) -> None:
+        super().__init__(hit.role, client, Folder(hit.folder, hit.label, hit.role))
         self.result = thread
 
     def on_mount(self) -> None:  # Textual also calls MailScreen.on_mount

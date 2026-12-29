@@ -9,6 +9,7 @@ from textual.widgets import Input, Static
 
 from gmail_tui import export
 from gmail_tui import links as web
+from gmail_tui.accounts import Account
 from gmail_tui.codes import bare
 from gmail_tui.models import Email
 from gmail_tui.reader import Reading
@@ -58,8 +59,12 @@ class ReaderScreen(Screen):
         reading = self._reading
         return reading if reading and reading.emails and reading.emails is self.emails else None
 
+    def reading_account(self) -> Account:
+        """Whose mail is open. The safety check trusts only that provider's findings."""
+        raise NotImplementedError
+
     async def show_emails(self, emails: list[Email], omitted: int, unread: set[int]) -> None:
-        provider = self.app.account.provider_id if self.app.account else ""
+        provider = self.reading_account().provider_id
         reading = await in_thread(Reading, emails, omitted, provider, unread)
         self._reading, self._place = reading, None
         if self.page:

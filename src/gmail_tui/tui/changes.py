@@ -29,7 +29,8 @@ class ChangeQueue:
         self.app = app
         self.held: list[Change] = []
         self.sending: list[Change] = []
-        self.turn = asyncio.Lock()
+        # Changes to one account go in order. A slow account doesn't hold up the others.
+        self.turns: dict[object, asyncio.Lock] = {}
         self.last_error = ("", 0.0)
 
     def add(self, change: Change, hold: float | None = 0) -> Change:
@@ -69,12 +70,13 @@ class ChangeQueue:
         return {
             (change.args[0], uid) for change in (*self.held, *self.sending)
             if change.thread and change.function.__self__.account.email == email
-            for uid in change.thread.uids
+            for uid in change.args[1]
         }
 
     async def _send(self, change: Change) -> None:
         try:
-            async with self.turn:
+            owner = getattr(change.function, "__self__", None)
+            async with self.turns.setdefault(owner, asyncio.Lock()):
                 await in_thread(change.function, *change.args)
         except Exception as error:
             text, now = str(error) or type(error).__name__, time.monotonic()

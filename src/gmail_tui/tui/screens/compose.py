@@ -5,14 +5,16 @@ from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
+from rich.text import Text
 from textual import on, work
 from textual.app import ComposeResult
 from textual.containers import Horizontal
 from textual.screen import Screen
-from textual.widgets import Footer, Header, Input, Label, Static, TextArea
+from textual.widgets import Footer, Header, Input, Label, Select, Static, TextArea
 from textual.widgets.text_area import Selection
 
-from gmail_tui import accounts, drafts, outbox
+from gmail_tui import accounts, drafts, outbox, signature
+from gmail_tui.accounts import Account
 from gmail_tui.compose import Draft, build_message, with_signature
 from gmail_tui.drafts import DRAFT, Hold, Saved
 from gmail_tui.models import Attachment
@@ -23,6 +25,7 @@ from gmail_tui.tui.screens.dialogs import Confirm
 from gmail_tui.tui.screens.send_later import SendLater
 from gmail_tui.tui.screens.snippets import PickSnippet
 from gmail_tui.tui.suggest import AddressSuggester
+from gmail_tui.tui.switching import badges_for, by_name, chip
 from gmail_tui.tui.tasks import in_thread
 from gmail_tui.writing import blanks, count, problems
 
@@ -43,11 +46,16 @@ class ComposeScreen(Screen):
     DEFAULT_CSS = "ComposeScreen #compose-status { height: 1; padding: 0 1; color: $text-muted; }"
 
     def __init__(
-        self, draft: Draft | None = None, held: Hold | None = None, saved: Saved | None = None
+        self, draft: Draft | None = None, held: Hold | None = None, saved: Saved | None = None,
+        account: Account | None = None,
     ) -> None:
-        """`held` and `saved` are for a message that's already on disk."""
+        """`held` and `saved` are for a message that's already on disk.
+
+        The message is from the active account unless given another one.
+        """
         super().__init__()
-        self.account = self.app.account
+        self.account = account or self.app.account
+        self.choices = by_name(accounts.load_accounts())
         self.held, self.saved = held, saved
         if saved:
             self.draft = saved.draft
@@ -68,10 +76,19 @@ class ComposeScreen(Screen):
         self.save_timer = None
         self.save_status = "Draft saved" if saved else ""
         self.stored: Draft | None = self.draft if saved else None
+        self.stored_from = self.account.email
 
     def compose(self) -> ComposeResult:
         suggester = AddressSuggester(self.app.known_addresses)
         yield Header()
+        if len(self.choices) > 1:
+            badges = badges_for(self.choices)
+            with Horizontal(classes="field"):
+                yield Label("From")
+                yield Select(
+                    [(Text.assemble(chip(badges[a.email]), f" {a.email}"), a.email) for a in self.choices],
+                    value=self.account.email, allow_blank=False, id="from",
+                )
         with Horizontal(classes="field"):
             yield Label("To")
             yield Input(self.draft.to, id="to", suggester=suggester)
@@ -90,7 +107,7 @@ class ComposeScreen(Screen):
         yield Footer()
 
     def on_mount(self) -> None:
-        self.title = f"New message from {self.account.email}"
+        self._show_sender()
         self.body = self.query_one("#compose-body", TextArea)
         self._show_attachments()
         self._show_status()
@@ -125,6 +142,34 @@ class ComposeScreen(Screen):
     def edited(self) -> bool:
         return self._current() != self.draft
 
+    # --- who it's from ---
+
+    def _show_sender(self) -> None:
+        self.title = f"New message from {self.account.email}"
+
+    @on(Select.Changed, "#from")
+    def _change_sender(self, event: Select.Changed) -> None:
+        account = next((a for a in self.choices if a.email == event.value), self.account)
+        if account.email == self.account.email or self.finished:
+            return
+        untouched = not self.edited
+        change = signature.swap(self.body.text, self.account.signature, account.signature)
+        if change:
+            start, end, text = change
+            place = self.body.document.get_location_from_index
+            first, last = place(start), place(end)
+            selection = self.body.selection
+            self.body.replace(text, first, last)
+            if max(selection) <= first:
+                self.body.selection = selection
+        elif self.account.signature.strip() != account.signature.strip():
+            self.notify("You changed the signature, so it was left as it is", timeout=4)
+        self.account = account
+        self._show_sender()
+        if untouched:
+            self.draft = self._current()  # there's still nothing to keep
+        self._changed()
+
     # --- keeping the draft ---
 
     @on(Input.Changed)
@@ -143,7 +188,8 @@ class ComposeScreen(Screen):
         """Put the draft on disk if there's anything new in it. False if that failed."""
         async with self.save_lock:
             draft = self._current()
-            if self.finished or draft == self.stored or (self.held is None and not self.edited):
+            stored = draft == self.stored and self.stored_from == self.account.email
+            if self.finished or stored or (self.held is None and not self.edited):
                 return True
             try:
                 await self._store(draft, DRAFT, note=self.saved.note if self.saved else "")
@@ -167,7 +213,7 @@ class ComposeScreen(Screen):
             cursor=self.body.cursor_location, saved_at=time.time(), **fields,
         )
         await in_thread(write)
-        self.saved, self.stored = saved, draft
+        self.saved, self.stored, self.stored_from = saved, draft, saved.account
         return saved
 
     async def _drop(self) -> None:

@@ -437,6 +437,17 @@ class MailClient:
 
         return self._run(action)
 
+    def unread_count(self, folder: str) -> int:
+        """Unread messages in a folder, whether or not they're in the list."""
+
+        def action(conn):
+            self._select(conn, folder)
+            conn.noop()  # hear about new mail
+            data = self._ok(conn.uid("SEARCH", "UNSEEN"))
+            return len((data[0] or b"").split())
+
+        return self._run(action)
+
     def thread_size(self, folder: str, uids: list[int], thread_key: str) -> int:
         """How many bytes read_thread would download."""
 

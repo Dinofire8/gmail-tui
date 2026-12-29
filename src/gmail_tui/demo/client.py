@@ -16,7 +16,9 @@ from gmail_tui.accounts import Account
 from gmail_tui.client import MAX_THREAD_MESSAGES, Folder, MailClient, MailError
 from gmail_tui.demo import letters
 from gmail_tui.demo.letters import Letter
+from gmail_tui.demo.structure import describe
 from gmail_tui.models import Email, Summary, parse_sender
+from gmail_tui.shelf.files import sections
 
 FOLDERS = [
     Folder("INBOX", "Inbox", "inbox"), Folder("Starred", "Starred", "starred"),
@@ -183,6 +185,12 @@ class Connection:
             chosen |= {i.uid for i in items if min(ends) <= i.uid <= max(ends)}
         return [i for i in items if i.uid in chosen]
 
+    def fetch(self, places: str, what: str) -> tuple:
+        """Fetch by position in the folder instead of by UID."""
+        first, _, last = places.partition(":")
+        uids = sorted(i.uid for i in self.mailbox.inside(self.folder))[int(first) - 1:int(last or first)]
+        return "OK", self._fetch(",".join(map(str, uids)), what)
+
     def _search(self, key: str, *rest: str) -> list:
         if key == "UID":
             found = self._chosen(rest[0])
@@ -199,13 +207,20 @@ class Connection:
 
     def _fetch(self, uids: str, what: str) -> list:
         rows = []
+        order = {uid: n for n, uid in enumerate(sorted(i.uid for i in self.mailbox.inside(self.folder)), 1)}
         for item in self._chosen(uids):
             flags = " ".join(["\\Seen"] * item.seen + ["\\Flagged"] * item.starred)
             meta = (
-                f"1 (UID {item.uid} FLAGS ({flags}) X-GM-THRID {item.thread} "
+                f"{order[item.uid]} (UID {item.uid} FLAGS ({flags}) X-GM-THRID {item.thread} "
                 f"INTERNALDATE {Time2Internaldate(item.when.astimezone())}"
             )
-            if "HEADER" in what:
+            if "BODYSTRUCTURE" in what:
+                meta += f" BODYSTRUCTURE {describe(email.message_from_bytes(item.raw))}"
+            if part := re.search(r"PEEK\[([\d.]+)\]", what):
+                parts = dict(sections(email.message_from_bytes(item.raw)))
+                body = str(parts[part[1]].get_payload()).encode() if part[1] in parts else b""
+                rows += [(f"{meta} BODY[{part[1]}] {{{len(body)}}}".encode(), body), b")"]
+            elif "HEADER" in what:
                 head = item.raw.partition(b"\n\n")[0] + b"\n\n"
                 rows += [(f"{meta} BODY[HEADER] {{{len(head)}}}".encode(), head), b")"]
             else:
